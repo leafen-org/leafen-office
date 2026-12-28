@@ -1,0 +1,21 @@
+/* The bar over a slideshow played in the editor (ShowBar.tsx), and the room the engine has for the show (showRoom.ts). */
+.show-scrim { position: absolute; inset: 0; z-index: 5; }
+.show-bar { position: absolute; inset-block-end: 20px; inset-inline-start: 20px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 20px;
+  background: var(--toast-bg); color: var(--toast-ink); box-shadow: 0 2px 8px var(--shade-30); opacity: 0.92; transition: opacity 0.15s; }
+/* Not seen, it takes no press: a finger's, on the slide as far as the person sees, goes on in the show. */
+.show-bar.resting:not(:hover, :focus-within) { opacity: 0; pointer-events: none; }
+.show-bar > button { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0; border-radius: 16px; color: inherit; }
+.show-bar > button.count { padding-inline: 8px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.show-bar > button:is(:hover, [aria-expanded="true"]) { background: var(--on-color-hover); }
+.show-bar > button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.show-ended { position: absolute; inset-inline: 0; inset-block-start: 40px; z-index: 5; margin: 0; padding-inline: 16px; color: var(--toast-ink); font-size: 16px;
+  text-align: center; pointer-events: none; }
+
+/* What the engine draws of its own at the canvas's edges is past the stage's: the slide between them is as large, in the same place. */
+.office-stage[data-show] { background: var(--show-stage); }
+.office-stage[data-show] > canvas:not([hidden]) { flex: none; width: 100%; height: 100%; max-width: none; }
+/* Begun, and not seen yet (engineWhole.ts). */
+.office-stage[data-show="coming"] > canvas:not([hidden]) { opacity: 0; }
+.office-stage:is([data-show="tall"], [data-show="ended"]) > canvas:not([hidden]) { height: calc(100% + 208px); margin-block-start: -104px; }
+.office-stage[data-show="wide"] > canvas:not([hidden]) { width: calc(100% + 1120px); margin-inline-start: -560px; }
+.office-stage[data-show="slides"] > canvas:not([hidden]) { height: calc(100% + 48px); margin-block-start: -48px; }

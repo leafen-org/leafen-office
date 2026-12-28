@@ -1,0 +1,55 @@
+// The Hangul editor's studio in its frame. The frame has no origin, so that
+// what a file makes it do stays in it; but no worker answers such a frame,
+// and Chrome keeps nothing it reads, so the studio's engine — megabytes — came
+// again in full at every opening. The page reads the studio's files instead,
+// each as the frame asks for it by its name in the studio's folder, at its
+// address on the server: the browser keeps them as it keeps the page's own,
+// and without the server the drive's worker answers from what it keeps on
+// this device. Their bytes go to the frame as they come, through a port only
+// it holds; the frame opens itself from them (public/hangul-frame.js).
+
+// The frame's one script, as this build has it: the page's rules allow it by
+// the hash of the same file, which the build also puts beside the page.
+import script from "../public/hangul-frame.js?raw";
+// What the studio has as its page is left, told by a script of the page's own (hangulLeaves.ts).
+import leaves from "./hangul-leaves.js?raw";
+import { handFiles } from "@leafen/shared-web/frameFiles";
+import { readOnce } from "./readOnce";
+
+/** The page's own script among the studio's, by a name none of its files has. */
+const LEAVES = "leafen-page-leaves.js";
+const kindOf = (type: string) => ({ headers: { "Content-Type": type } });
+
+/** A file of the studio's folder: its page with the page's own script after its others. */
+async function studioFile(address: string, folder: string): Promise<Response> {
+  if (address === folder + LEAVES) return new Response(leaves, kindOf("text/javascript"));
+  const answer = await readOnce(address);
+  if (address !== `${folder}index.html` || !answer.ok) return answer;
+  return new Response((await answer.text()).replace("</head>", `<script src="./${LEAVES}"></script></head>`), kindOf("text/html"));
+}
+
+/** Opens the studio in a frame already in the page: `address` is where its page is on the server. */
+export async function openStudioFrame(frame: HTMLIFrameElement, address: URL): Promise<void> {
+  const folder = new URL(".", address).href;
+  const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  frame.srcdoc = `<!doctype html><html><head><script>${script}</script></head><body></body></html>`;
+  await loaded;
+  const opened = new Promise<void>((resolve, reject) => {
+    const hear = (event: MessageEvent) => {
+      const said = (event.data as { leafenStudioFiles?: unknown } | null)?.leafenStudioFiles;
+      if (event.source !== frame.contentWindow || (said !== "opened" && said !== "failed")) return;
+      window.removeEventListener("message", hear);
+      if (said === "opened") resolve();
+      else reject(new Error("the editor's files didn't come"));
+    };
+    window.addEventListener("message", hear);
+  });
+  const { port1, port2 } = new MessageChannel();
+  // One the page reads meanwhile itself, rhwp's WebAssembly, comes once for both.
+  handFiles(port1, folder, (address) => studioFile(address, folder));
+  // Light or dark as the page is: the studio would go by the device (public/hangul-frame.js).
+  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  frame.contentWindow?.postMessage({ leafenStudioFiles: { at: folder, search: address.search, theme } }, "*", [port2]);
+  await opened;
+}
+

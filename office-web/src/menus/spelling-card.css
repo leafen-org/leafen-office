@@ -1,0 +1,10 @@
+/* A document's spelling and grammar (SpellingCard.tsx): the words and, under them, the likeliest of what they may be, with
+   the others to press in a row of pills. */
+.spelling-words { display: grid; gap: 4px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.spelling-words p { margin: 0; color: var(--muted); }
+.spelling-words strong { font-size: 16px; line-height: 24px; font-weight: 500; }
+.spelling-others { display: flex; flex-wrap: wrap; gap: 8px; }
+.spelling-others .pill { height: 32px; padding-inline: 12px; }
+.spelling-more { position: relative; }
+.spelling-card .reading-review-head { gap: 4px; }
+.spelling-card .reading-review-foot .pill { justify-content: center; }

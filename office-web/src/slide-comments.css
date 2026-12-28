@@ -1,0 +1,6 @@
+/* A presentation's comments beside its slides (SlideComments.tsx): the way to write one, then slide by slide. */
+.slide-comments-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.slide-comments-top .pill { display: inline-flex; align-items: center; gap: 4px; }
+.slide-comments section { display: grid; gap: 8px; }
+.slide-comments-slide { justify-self: start; color: var(--muted); font-size: 12px; }
+.slide-comments-slide[aria-current] { color: var(--text); font-weight: 500; }

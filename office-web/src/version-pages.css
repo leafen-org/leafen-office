@@ -1,0 +1,29 @@
+/* How large a version is read (VersionHistory.tsx): so much of a document's pages' and a Hangul file's pages' own size, and
+   Fit as wide as the room; a deck's slides as deckParts.tsx lays them out. */
+.versions-stage > .docx > * { zoom: var(--reading-zoom, 1); }
+.versions-stage .hwp-page { width: calc(min(820px, 100%) * var(--reading-zoom, 1)); }
+.versions-stage[data-zoom="fit"] .hwp-page { width: 100%; }
+/* The version and the list of them stand side by side at any width of a computer's window; a phone's, where the list would
+   leave the version no room, has the list under it. */
+@media (max-width: 500px) {
+  .versions-page { grid-template: minmax(0, 1fr) minmax(0, 40vh) / minmax(0, 1fr); }
+  .versions-list { border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+/* A deck's version has the one button under its slides down the side; in a window with no room for those beside the slide and the
+   list, the grid has them and the button stands beside the notes. */
+@media (max-width: 820px) {
+  .versions-reading:has(> .deck-strip) { grid-template-columns: 0 minmax(0, 1fr); }
+  .versions-reading > .deck-strip { display: none; }
+  .versions-reading > .deck-notes { margin-inline-start: 64px; }
+}
+@media (max-width: 500px) {
+  .versions-reading .deck-notes-words { max-height: 12vh; }
+}
+/* A Word file's version read (VersionHistory.tsx): the sidebar (OutlinePane.tsx) down the left and its pages at their own
+   size, the box of them zoomed and placed by pagePlace.ts: 11 and its room (5 at the zoom) below the tools, the room scrolling
+   sideways as far as its end and that room again. */
+.versions-stage > main.light.docx { padding-block-start: 11px; padding-inline: 0; }
+.versions-stage > main.light.docx .docx-wrapper { inline-size: max-content; padding-block-start: 5px; padding-inline-end: 5px; }
+/* On the pale ground a page has a thin edge, and a workbook's sheets stand on a bar of the ground. */
+.versions-stage section.docx { outline: 1px solid var(--rule); }
+:root:not([data-theme="dark"]) .versions-page .sheets { --sheet-bar: var(--bg); }

@@ -1,0 +1,15 @@
+/* What the drive's comments are on, marked over the pages of a file read (partComments.tsx): placed in what scrolls, past
+   which nothing of it takes room. The pages, and where a part of one is, are the file's: left is left in every language. */
+.office-stage > main:has(> .part-comments) { position: relative; }
+.part-comments { position: absolute; inset-block-start: 0; left: 0; inline-size: 0; block-size: 0; } /* physical: a place in the file's pages */
+.part-comments i { position: absolute; pointer-events: none; }
+.part-comments i.words { background: var(--comment-mark); mix-blend-mode: multiply; }
+.part-comments i.words.on { background: var(--comment-mark-on); }
+.part-comments i.words[data-part="draft"] { background: var(--comment-mark-new); }
+.part-comments i.area { border: 2px solid var(--comment-mark-on); border-radius: 2px; }
+.part-comments i.area.on { box-shadow: 0 0 0 2px var(--comment-mark-on); }
+/* The view's Hide comments (ReadingMargin.tsx) hides these too, all but the one opened and one being written. */
+.office-stage > main.comments-hidden > .part-comments i:not(.on) { display: none; }
+.part-comment-add { position: absolute; z-index: 2; display: grid; place-items: center; inline-size: 42px; block-size: 42px; border-radius: 50%; translate: -50% -50%;
+  background: var(--panel); color: var(--text); box-shadow: 0 2px 6px var(--shade-30); }
+@media print { .part-comments { display: none; } }

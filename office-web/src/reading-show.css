@@ -1,0 +1,7 @@
+/* The slideshow of a deck only read (readingShow.ts): the slide fitted to the whole screen and in its middle, on black. */
+.reading-show { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--show-stage); cursor: default; outline: none; }
+.reading-show-stage { display: flex; flex-direction: column; justify-content: center; inline-size: min(100%, calc(100vh * var(--slide-aspect, 1.7778))); block-size: 100%; overflow: hidden; }
+/* The slide of a show, and the one before it while it goes (slideChange.ts): the file's own way round, on either side of the screen. */
+.slide-frame { position: relative; inline-size: 100%; aspect-ratio: var(--slide-aspect, 1.7778); overflow: hidden; background: var(--show-stage); }
+.slide-now { inline-size: 100%; block-size: 100%; position: relative; }
+.slide-before { position: absolute; inset: 0; }

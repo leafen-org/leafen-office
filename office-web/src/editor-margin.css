@@ -1,0 +1,22 @@
+/* The cards beside a document edited (EditorMargin.tsx), over the engine's canvas past its page: their look is that of
+   the cards beside one read (reading-margin.css), and here is what is done to each. */
+.editor-margin { position: absolute; inset-block-start: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; } /* physical: the engine's pages are laid out from the left */
+.office-stage.cards-room { background: var(--engine-ground); }
+.office-stage:has(> canvas:not(.crop)) > .editor-margin { display: none; }
+.editor-margin .doc-margin { pointer-events: auto; }
+.editor-margin .margin-card { inline-size: var(--card, 282px); }
+.editor-margin.unplaced, .editor-margin .unplaced { opacity: 0; pointer-events: none; } /* it has the keys, which what isn't drawn can't */
+.editor-margin.unplaced > .doc-margin { pointer-events: none; }
+.editor-margin .margin-acts { display: flex; flex: none; margin-inline: auto -8px; }
+.editor-margin .margin-act { display: grid; place-items: center; inline-size: 32px; block-size: 32px; border-radius: 50%; color: var(--margin-said); }
+.editor-margin .margin-act:hover { background: var(--hover); }
+.editor-margin .margin-card-who { flex: 1; }
+.editor-margin .margin-answer { margin-block-start: 12px; }
+.editor-margin .margin-box { display: grid; gap: 12px; margin-block-start: 16px; }
+.editor-margin .margin-card-head + .margin-box { margin-block-start: 8px; }
+.editor-margin [data-card="new"] .margin-card-head { align-items: center; }
+.editor-margin .margin-box textarea { box-sizing: border-box; inline-size: 100%; max-block-size: 200px; padding: 8px 12px; border: 1px solid var(--margin-rule); border-radius: 19px;
+  background: var(--margin-card-chosen); color: var(--margin-ink); font: inherit; line-height: 20px; resize: none; field-sizing: content; }
+.editor-margin .margin-box-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.editor-margin .margin-box-foot button { block-size: 36px; }
+@media print { .editor-margin { display: none !important; } }

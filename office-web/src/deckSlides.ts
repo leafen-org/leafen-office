@@ -1,0 +1,95 @@
+// A presentation's file cut down, as Make a copy › Selected slides makes its
+// copy: the slides not chosen taken out — from the list of slides, its
+// sections and the parts that are theirs alone, their speaker notes with
+// them —, and, where asked, every speaker note left out.
+import { entriesOf, partOf } from "./zip";
+import { zipOf } from "./menus/bookFiles";
+import { transitionOf, type Transition } from "./slideChange";
+
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const said = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, "u").exec(tag)?.[1];
+/** Where a relationship of a part in folder points, as a path in the file. */
+const resolved = (folder: string, target: string) => {
+  if (target.startsWith("/")) return target.slice(1);
+  const path = folder.split("/");
+  for (const step of target.split("/")) step === ".." ? path.pop() : step !== "." && path.push(step);
+  return path.join("/");
+};
+
+/** The slides a show has, by their places in the file from 0, all but those hidden in it (skipped); and how each of the file's comes in. */
+export async function slidesShown(bytes: Uint8Array): Promise<{ shown: number[]; transitions: (Transition | null)[] }> {
+  const entries = new Map((entriesOf(bytes) ?? []).map((entry) => [entry.name, entry]));
+  const part = async (name: string) => {
+    const entry = entries.get(name);
+    return entry ? text(await partOf(bytes, entry)) : "";
+  };
+  const targets = new Map([...(await part("ppt/_rels/presentation.xml.rels")).matchAll(/<Relationship\b[^>]*\/>/gu)].map(([tag]) => [said(tag, "Id"), resolved("ppt", said(tag, "Target") ?? "")]));
+  const listed = [...(await part("ppt/presentation.xml")).matchAll(/<p:sldId\b[^>]*\/>/gu)].map(([tag]) => targets.get(said(tag, "r:id")) ?? "");
+  const slides = await Promise.all(listed.map(part));
+  const hidden = slides.map((slide) => /^(?:0|false)$/u.test(said(/<p:sld\b[^>]*>/u.exec(slide)?.[0] ?? "", "show") ?? ""));
+  return { shown: listed.flatMap((_, at) => (hidden[at] ? [] : [at])), transitions: slides.map(transitionOf) };
+}
+
+/** How the file has its show go: whether from the last slide back to the first, and whether by the times its slides have. */
+export type ShowSet = { loop: boolean; timings: boolean };
+export async function showSet(bytes: Uint8Array): Promise<ShowSet> {
+  const entry = entriesOf(bytes)?.find(({ name }) => name === "ppt/presProps.xml");
+  const tag = entry ? /<p:showPr\b[^>]*>/u.exec(text(await partOf(bytes, entry)))?.[0] ?? "" : "";
+  return { loop: /^(?:1|true)$/u.test(said(tag, "loop") ?? ""), timings: !/^(?:0|false)$/u.test(said(tag, "useTimings") ?? "") };
+}
+
+/** Whether a slide of the file has a date at its foot that is written anew as the file is opened, not one put in as words. */
+export async function datesGoOn(bytes: Uint8Array): Promise<boolean> {
+  const slides = (entriesOf(bytes) ?? []).filter(({ name }) => /^ppt\/slides\/slide\d+\.xml$/u.test(name));
+  for (const slide of slides) if (/<a:fld\b[^>]*\stype="datetime/u.test(text(await partOf(bytes, slide)))) return true;
+  return false;
+}
+
+/** The file with only the slides at `keep` (from 0, in the file's order), and without speaker notes where `notes` is false. */
+export async function slidesOnly(bytes: Uint8Array, keep: number[], notes = true): Promise<Uint8Array> {
+  const entries = entriesOf(bytes);
+  if (!entries) return bytes;
+  const parts = new Map<string, Uint8Array>();
+  for (const entry of entries) parts.set(entry.name, await partOf(bytes, entry));
+  const presentation = text(parts.get("ppt/presentation.xml") ?? new Uint8Array());
+  const relsOf = text(parts.get("ppt/_rels/presentation.xml.rels") ?? new Uint8Array());
+  const targets = new Map([...relsOf.matchAll(/<Relationship\b[^>]*\/>/gu)].map(([tag]) => [said(tag, "Id"), resolved("ppt", said(tag, "Target") ?? "")]));
+  const listed = [...presentation.matchAll(/<p:sldId\b[^>]*\/>/gu)].map(([tag]) => ({ tag, id: said(tag, "id"), rel: said(tag, "r:id") }));
+  const dropped = listed.filter((_, at) => !keep.includes(at));
+  const gone = new Set<string>();
+  for (const { rel } of dropped) {
+    const slide = targets.get(rel);
+    if (!slide) continue;
+    gone.add(slide);
+    const slideRels = slide.replace(/([^/]+)$/u, "_rels/$1.rels");
+    gone.add(slideRels);
+    // Its speaker notes go with it.
+    for (const [tag] of text(parts.get(slideRels) ?? new Uint8Array()).matchAll(/<Relationship\b[^>]*\/>/gu)) {
+      if (!/\/notesSlide"/u.test(tag)) continue;
+      const note = resolved("ppt/slides", said(tag, "Target") ?? "");
+      gone.add(note).add(note.replace(/([^/]+)$/u, "_rels/$1.rels"));
+    }
+  }
+  if (!notes) for (const name of parts.keys()) if (/^ppt\/notesSlides\//u.test(name)) gone.add(name);
+  const droppedIds = new Set(dropped.map(({ id }) => id));
+  const droppedRels = new Set(dropped.map(({ rel }) => rel));
+  const files: [string, Uint8Array][] = [];
+  for (const [name, part] of parts) {
+    if (gone.has(name)) continue;
+    let changed: string | null = null;
+    if (name === "ppt/presentation.xml") {
+      changed = presentation.replace(/<p:sldId\b[^>]*\/>/gu, (tag) => (droppedIds.has(said(tag, "id")) ? "" : tag))
+        .replace(/<p14:sldId\b[^>]*\/>/gu, (tag) => (droppedIds.has(said(tag, "id")) ? "" : tag));
+    } else if (name === "ppt/_rels/presentation.xml.rels") {
+      changed = relsOf.replace(/<Relationship\b[^>]*\/>/gu, (tag) => (droppedRels.has(said(tag, "Id")) ? "" : tag));
+    } else if (name === "[Content_Types].xml") {
+      changed = text(part).replace(/<Override\b[^>]*\/>/gu, (tag) => (gone.has((said(tag, "PartName") ?? "").replace(/^\//u, "")) ? "" : tag));
+    } else if (/^ppt\/slides\/_rels\//u.test(name) && !notes) {
+      changed = text(part).replace(/<Relationship\b[^>]*Type="[^"]*\/notesSlide"[^>]*\/>/gu, "");
+    }
+    files.push([name, changed === null ? part : new TextEncoder().encode(changed)]);
+  }
+  // The content types first, as Office files keep them.
+  files.sort(([one], [other]) => Number(other === "[Content_Types].xml") - Number(one === "[Content_Types].xml"));
+  return zipOf(files);
+}

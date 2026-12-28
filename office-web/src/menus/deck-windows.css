@@ -1,0 +1,23 @@
+/* A presentation's Page setup (SlideSizeWindow.tsx): 430 by 312 whichever size is chosen, its list the window's width, a size of its
+   own under it: two sides of 100, and their unit in 150. */
+.dialog.ask.slide-size { width: min(430px, calc(100% - 32px)); min-height: 312px; grid-template-rows: auto auto 1fr auto; }
+.slide-size > .select, .slide-sides > .select { display: flex; justify-self: stretch; }
+.slide-size .select > select { width: 100%; border-color: var(--outline); background: transparent; font-size: 14px; }
+.slide-sides { display: flex; align-items: end; align-self: start; gap: 8px; }
+.slide-sides > .field { flex: 0 1 100px; min-width: 0; }
+.slide-sides > .select { flex: 0 1 150px; }
+.dialog.ask .slide-sides > .field { gap: 4px; }
+.dialog.ask .slide-sides > .field > span { font-size: 12px; line-height: 16px; }
+.dialog.ask .slide-sides > .field > input { font-size: 14px; }
+.dialog.ask .slide-sides > .field > input[aria-invalid="true"] { border-color: var(--danger); }
+.slide-by { padding-block-end: 10px; color: var(--muted); }
+
+/* A presentation's Header and footer (DeckFooterWindow.tsx): what a box puts at the slides' foot, and the words of it under the box. */
+.dialog.ask.deck-footer { width: min(430px, calc(100% - 32px)); gap: 12px; }
+.deck-footer .check-line { gap: 12px; }
+.deck-footer .check-line > input { flex: none; width: 18px; height: 18px; margin: 0; }
+.dialog.ask.deck-footer .check-line > span { color: var(--text); font-size: 14px; line-height: 20px; }
+.deck-footer > .foot-words { display: flex; justify-self: stretch; margin-inline-start: 30px; }
+.deck-footer > input.foot-words { border-color: var(--outline); background: transparent; font-size: 14px; }
+.deck-footer .select > select { width: 100%; border-color: var(--outline); background: transparent; font-size: 14px; text-overflow: ellipsis; }
+.deck-footer > .foot-words:is(:disabled, :has(:disabled)) { opacity: 0.5; }

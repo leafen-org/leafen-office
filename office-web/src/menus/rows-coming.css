@@ -1,0 +1,6 @@
+/* Over an editor while the rows its spreadsheet was made of are put in it (RowsComing.tsx): seen where that takes more than a moment. */
+.rows-coming { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--scrim); outline: none; animation: rows-coming-late 300ms step-end both; }
+.rows-coming-turn { width: 28px; height: 28px; box-sizing: border-box; border: 3px solid var(--accent); border-block-start-color: transparent; border-radius: 50%;
+  animation: rows-coming-turn 1s linear infinite; }
+@keyframes rows-coming-late { from { opacity: 0; } }
+@keyframes rows-coming-turn { to { transform: rotate(360deg); } }

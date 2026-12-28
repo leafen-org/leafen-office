@@ -1,0 +1,31 @@
+/* Word's Font window (FontWindow.tsx): its settings two to a row, the looks a letter has under them, and how they look in a
+   box as high whatever the size. */
+.dialog.ask.font-window { width: min(520px, calc(100% - 32px)); grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.font-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px 16px; }
+.font-field { display: grid; gap: 4px; min-inline-size: 0; font-size: 14px; }
+.font-field > span:first-child:not(.select) { color: var(--muted); font-size: 12px; line-height: 16px; }
+.font-field > .select { display: flex; justify-self: stretch; }
+.font-field .select > select { inline-size: 100%; border-color: var(--outline); background: transparent; font-size: 14px; text-overflow: ellipsis; }
+.font-field > input { box-sizing: border-box; inline-size: 100%; block-size: 40px; padding-inline: 16px; border: 1px solid var(--outline); border-radius: 4px; background: transparent;
+  color: var(--text); font: inherit; }
+.font-field > input:disabled { opacity: 0.5; }
+.font-field > input[aria-invalid="true"] { border-color: var(--danger); }
+.font-field > .part-opens { display: flex; }
+.font-field > .part-opens > button { flex: 1; min-block-size: 40px; padding-inline: 16px 10px; border-color: var(--outline); }
+.font-looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.font-looks > legend { margin-block-end: 8px; padding: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.dialog.ask.font-window .check-line { gap: 10px; min-block-size: 20px; }
+.font-window .check-line > input { flex: none; inline-size: 18px; block-size: 18px; margin: 0; }
+.dialog.ask.font-window .check-line > span { color: var(--text); font-size: 14px; line-height: 20px; }
+.font-drawn { display: grid; place-items: center; block-size: 72px; padding-inline: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--paper-ink);
+  overflow: hidden; }
+.font-drawn > span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-window > .dialog-buttons { flex-wrap: wrap; }
+.font-window .font-default { margin-inline-end: auto; }
+@media (max-width: 480px) {
+  .font-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* No taller than a low window: moved in it then. */
+@media (max-height: 640px) {
+  .dialog.ask.font-window { max-block-size: calc(100dvh - 32px); overflow: auto; }
+}

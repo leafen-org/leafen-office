@@ -1,0 +1,70 @@
+# The public checks of Leafen's office. It is built inside Leafen
+# (https://github.com/leafen-org/leafen), in the folder of its name there, so
+# the job takes Leafen's main branch, puts this repository in that place and
+# fetches the messenger and the drive at the commits Leafen names
+# (scripts/apps.sh, APP_COMMITS). Then the office's screens build with their
+# checks, and the Go files that carry its screens and engines into the program
+# pass vet. Leafen's own checks build the whole program.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Leafen first: a checkout empties the folder it is made in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: leafen-org/leafen
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: leafen-office
+      # The office stays as it was checked out above. One of the others
+      # that can't be fetched ends the job here.
+      - name: The messenger and the drive
+        run: sh scripts/apps.sh
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: leafen-office/office-web/package-lock.json
+
+      - name: gofmt
+        working-directory: leafen-office
+        run: |
+          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt -w on these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Install the screens' packages
+        run: npm --prefix leafen-office/office-web ci --ignore-scripts
+
+      - name: Office editor screens build with its checks
+        run: npm --prefix leafen-office/office-web run build
+
+      # Named by its module, from Leafen's folder: go finds this module, and
+      # Leafen's packages it is built on, by Leafen's go.mod.
+      - name: go vet
+        run: go vet leafen.org/leafen/leafen-office/...

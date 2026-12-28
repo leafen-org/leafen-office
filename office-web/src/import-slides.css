@@ -1,0 +1,9 @@
+/* Import slides (ImportSlides.tsx), over Import chart's looks: the slides three beside each other, each over its number, those chosen in blue. */
+.dialog.chart-import.import-slides { inline-size: min(640px, calc(100% - 32px)); }
+.import-slides-which { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
+.import-slides-which bdi { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.import-slides-list { display: flex; flex-wrap: wrap; gap: 12px; min-block-size: 120px; max-block-size: 52vh; overflow: auto; padding: 4px; }
+.import-slides-one { display: grid; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 16px; text-align: center; }
+.import-slides-one .deck-thumb-face { overflow: hidden; border-radius: 4px; background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
+.import-slides-one[aria-checked="true"] { color: var(--accent); }
+.import-slides-one[aria-checked="true"] .deck-thumb-face { box-shadow: 0 0 0 3px var(--accent); }

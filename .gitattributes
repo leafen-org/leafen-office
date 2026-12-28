@@ -1,0 +1,2 @@
+# Text files are checked out with LF on every system, as they are kept (Leafen's .gitattributes says why).
+* text=auto eol=lf

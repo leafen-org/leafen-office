@@ -1,0 +1,17 @@
+/* What one of the drive's windows did (driveDone.tsx), at the window's foot on the left till it is put away. A mode taken or
+   what a line of the menus did meanwhile shows over it, and goes. */
+.office .toast.drive-notice {
+  width: max-content; min-width: min(344px, calc(100vw - 16px)); max-width: min(720px, calc(100vw - 16px));
+  padding-block: 8px; padding-inline: 16px 8px; anchor-name: --drive-notice;
+}
+.drive-notice > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.drive-notice:lang(ko) { word-break: keep-all; }
+.drive-notice > :is(a, button) { flex: none; }
+.drive-notice > .round { color: var(--toast-ink); }
+.drive-notice > .round:hover { background: color-mix(in srgb, var(--toast-ink) 12%, transparent); }
+.office:has(.drive-notice) .toast.mode-toast:not(.drive-notice) { inset-block-end: 64px; inset-block-end: calc(anchor(--drive-notice top) + 8px); }
+/* On a narrow window what it says has the width, and what it offers stands under it. */
+@media (max-width: 560px) {
+  .office .toast.drive-notice { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  .drive-notice > span { flex-basis: 100%; padding-inline-end: 8px; }
+}

@@ -1,0 +1,481 @@
+// Opens a Hangul (HWP or HWPX) document a person opened from its file block,
+// with rhwp (ui/vendor, MIT). Someone who may change the page edits it in
+// rhwp-studio on a screen wider than a phone's — on a touch screen once they
+// choose to, after reading — in the frame with no origin every app opens in,
+// where the studio's bridge takes the handshake, and saving puts it back in
+// its own format: an HWP that rhwp can't write back whole goes as HWPX, with
+// a notice. What the studio prints and downloads, Leafen prints and
+// downloads for it.
+// Otherwise, or when the studio doesn't start, @rhwp/core draws its pages to
+// read. What is typed from the moment this screen has the keys till the studio
+// has the file goes in then (keptKeys.js), as in the office's own editors.
+import { connect } from "./leafen-app-sdk.js";
+import { nameScreen, shapedWords, sharedWords } from "./screen-words.js";
+import { closeByEscape } from "./closing-key.js";
+import { hasKeys, whenGivenKeys } from "./frame-keys.js";
+import { filesByPage, pageHandsFiles } from "./page-files.js";
+import { showUnopened } from "./unopened.js";
+import { hangulHeld, hangulShut } from "./hangulShut.js";
+import { drawPage } from "./hangulWords.js";
+import { fontsCome, fontsHere, fontsIn } from "./page-fonts.js";
+import { toldLeftOpen } from "./left-open.js";
+import { isHangulName, openShut, shutAgain, tellPassword } from "./shut-file.js";
+import { quietPreview } from "./shut-preview.js";
+import { heldWords, holdBack, pagesToPrint } from "./held-back.js";
+import { keepWhileOpening, keysCome } from "./typed-ahead.js";
+import { openStudio, VERSION } from "./open-studio.js";
+import { blankHangul, studioTakes } from "./hangulAhead.js";
+import { isBroken, nothingDrawn } from "./damaged.js";
+
+const vendor = new URL("./vendor/", import.meta.url);
+const wasmUrl = new URL(`rhwp-studio-${VERSION}/assets/rhwp_bg.wasm`, vendor).href;
+// The way to read the package's files by the page around, where it hands them over (page-files.js).
+let byPage = null, handsFiles = false;
+const root = document.getElementById("document");
+const state = document.getElementById("state");
+const bar = document.getElementById("bar");
+const status = document.getElementById("status");
+const saveButton = document.getElementById("save");
+const editInstead = document.getElementById("editInstead");
+// The app's words, in the person's language from Leafen's catalogs
+// (appScreens, which Leafen hands its own apps as context.words;
+// screen-words.js) once Leafen connects the frame; before it does, no
+// language is known, and a frame that never connects says why in English,
+// Leafen's own fallback.
+let say = { failed: "This document couldn’t be opened." };
+// The words said of a file that read but couldn't be opened (unopened.js).
+let unopened = {};
+// Those of what is typed before the editor has the file, and the keys kept till then (keptKeys.js).
+let typed = {}, keys = null;
+// Says how the file stands, but where it is asked for the place of what was typed, which stays said.
+const stands = (words) => { status.textContent = keys?.asks() || words; };
+// The window's Escape while the frame has the focus (closing-key.js).
+let escape = null;
+// After the bar's Save pressed with a mouse (the press takes the focus, ending what is being typed),
+// or once the editor "편집기로 열기" opened is ready, the editor's caret has the
+// focus again — its frame, and in it the input the studio types through
+// (leafen-bridge.js) — so the next key lands there (2026-11-18: it went
+// nowhere until the document was pressed). Focus elsewhere in Leafen stays.
+const focusEditor = () => {
+  if (keys) return hasKeys() && keys.focus();
+  const away = document.activeElement === document.body || bar.contains(document.activeElement);
+  const frame = document.querySelector("#editor iframe");
+  if (!hasKeys() || !away || !frame) return;
+  frame.focus();
+  frame.contentWindow?.postMessage({ leafenStudio: "focus" }, "*");
+};
+// A finger or a pen on the bar's Save leaves the studio its focus: Safari on an iPad puts the soft
+// keyboard down as the focus leaves the studio's frame and raises it again only for a focus a tap
+// makes, so the next letter after the save waited for a tap on the document (2026-11-19). The
+// studio keeps what is being typed in its document, so the save holds it as shown and typing goes
+// on. A mouse press still takes the focus and gets the caret back after the save.
+let touchPress = false;
+saveButton.addEventListener("pointerdown", (event) => { touchPress = event.pointerType !== "mouse"; });
+saveButton.addEventListener("mousedown", (event) => { if (touchPress) event.preventDefault(); });
+// Given the keys, what is typed is kept from then on, or goes to the editor once it is there.
+whenGivenKeys(() => { if (keys || !saveButton.hidden) focusEditor(); });
+// Leafen gives the app's frame the focus back once its question about a newer version is
+// answered (2026-11-19: the next key went to the window's close button). The focus that comes to
+// the frame as a whole — nothing of the app's own has it, Save is busy saving, or the studio's
+// frame still is the focused element, as a finger's Save leaves it — goes on to the studio's
+// caret at once, so the next key lands there even before the save ends.
+addEventListener("focus", (event) => {
+  if (event.target !== window) return;
+  setTimeout(() => {
+    if (keys) return focusEditor();
+    const frame = document.querySelector("#editor iframe"), now = document.activeElement;
+    if (!frame || !(now === document.body || now === frame || now === saveButton && saveButton.disabled)) return;
+    if (now === frame) frame.blur();
+    focusEditor();
+  });
+});
+
+try {
+  const leafen = await connect();
+  byPage = filesByPage(leafen.context);
+  handsFiles = pageHandsFiles(leafen.context);
+  say = shapedWords(leafen.context, { functions: { page: ["at", "of"] }, lists: [], keys: {} });
+  unopened = sharedWords(leafen.context, "unopened");
+  typed = sharedWords(leafen.context, "typedAhead");
+  nameScreen(leafen.context);
+  document.documentElement.dataset.theme = leafen.context.theme;
+  leafen.onTheme((theme) => { document.documentElement.dataset.theme = theme; });
+  escape = closeByEscape(leafen, { reading: () => document.getElementById("editor").hidden });
+  const file = leafen.context.file;
+  if (!file) {
+    state.textContent = say.none;
+  } else {
+    state.textContent = say.loading;
+    // A phone reads, by the screen Leafen says it is on: the frame's own width
+    // doesn't say, as it may stand beside the sidebar (2026-11-14: 534px of an
+    // 834px iPad). A wider touch screen reads first and offers the editor
+    // (only a phone reads alone); a narrow
+    // window on a computer edits as a wide one does (a 768px window with the
+    // sidebar left the frame 498px, read only, 2026-11-06). A Leafen that
+    // doesn't say has the device's screen tell a phone (under 600px).
+    const touch = leafen.context.screen ? leafen.context.screen !== "desktop" : matchMedia("(hover: none) and (pointer: coarse)").matches;
+    const phone = leafen.context.screen ? leafen.context.screen === "phone" : touch && Math.min(screen.width, screen.height) < 600;
+    const unsaved = unsavedIn(leafen);
+    // Leafen gives this screen the keys as it shows, long before the file has come on a slow line.
+    if (file.canEdit && !touch) keepTyped(false, unsaved);
+    const read = await leafen.api("GET", `/files/${encodeURIComponent(file.fileId)}`);
+    if (read.status !== 200 || !(read.body instanceof ArrayBuffer)) throw new Error(`read ${read.status}`);
+    const bytes = new Uint8Array(read.body);
+    // One a password keeps shut opens by it, asked for in place of its pages (shut-file.js).
+    const kept = await hangulShut(bytes);
+    if (kept === "distribution") throw Object.assign(new Error("saved for distribution"), { said: say.sealed.distribution });
+    const shut = kept ? await openShut(await core(), bytes, { root, say: say.sealed, waiting: () => {
+      root.replaceChildren(state);
+      focusEditor();
+    } }) : null;
+    // The editor, or reading again with why when it doesn't start.
+    const editing = async () => {
+      try {
+        if (touch) keepTyped(true, unsaved);
+        await edit(leafen, file, bytes, shut?.password, unsaved);
+        return true;
+      } catch (error) {
+        keys?.release(true);
+        state.dataset.error = String(error?.message ?? error);
+        document.getElementById("editor").hidden = true;
+        document.getElementById("editor").replaceChildren();
+        root.hidden = false;
+        return false;
+      }
+    };
+    const drawn = shut?.doc ?? bytes;
+    const held = hangulHeld(bytes);
+    // One saved for distribution is read by everyone (held-back.js); and one whose password is too short to shut it by
+    // again, which a save would leave open.
+    if (held) {
+      holdBack(root, held);
+      const doc = await view(drawn, heldWords(say.held, held, file.canEdit));
+      const print = document.getElementById("print");
+      print.textContent = say.print;
+      print.hidden = !file.canEdit || phone || held.printing;
+      print.addEventListener("click", async () => {
+        // Pressed first, and drawn after.
+        print.disabled = true;
+        await pagesToPrint(doc, held).then((pages) => leafen.printPages(pages, { title: file.name })).catch(() => leafen.notice(say.printFailed));
+        print.disabled = false;
+      });
+    } else if (await isBroken(bytes)) {
+      // The studio would open it without what can't be read, saying nothing, and save it so.
+      await view(drawn, unopened.partly ?? say.noEditor, undefined, nothingDrawn);
+    } else if (file.canEdit && !phone && shut?.short) {
+      await view(drawn, say.sealed.short);
+    } else if (file.canEdit && touch && !phone) {
+      await view(drawn, say.touch, async () => {
+        if (!await editing()) await view(drawn, say.noEditor);
+      });
+    } else if (!(file.canEdit && !touch && await editing())) {
+      await view(drawn, file.canEdit && !phone ? say.noEditor : "");
+    }
+  }
+} catch (error) {
+  keys?.release(true);
+  bar.hidden = true;
+  document.getElementById("editor").hidden = true;
+  root.hidden = false;
+  root.replaceChildren(state);
+  showUnopened(state, error?.said ?? say.failed, unopened, error?.unreadable ? "hangul" : "");
+  state.dataset.error = String(error?.message ?? error);
+}
+
+// --- Reading -------------------------------------------------------------
+
+// rhwp's core, ready to read with.
+async function core() {
+  const rhwp = await import(new URL(`rhwp-core-${VERSION}/rhwp.js`, vendor).href);
+  // rhwp lays text out by widths the page measures.
+  const context = document.createElement("canvas").getContext("2d");
+  globalThis.measureTextWidth = (font, text) => {
+    if (context.font !== font) context.font = font;
+    return context.measureText(text).width;
+  };
+  await rhwp.default({ module_or_path: byPage ? byPage(wasmUrl) : wasmUrl });
+  return rhwp;
+}
+
+// Draws the pages to read — of a file, or of one open already (a file its
+// password opened) —, with a note on why in the bar and, given `editLater`,
+// "편집기로 열기", which puts the pages away for the editor; answers the document open. Fails where `unread` says nothing of it was read.
+async function view(file, why, editLater, unread) {
+  // What was typed has nowhere to go in a file only read.
+  keys?.release(true);
+  let doc = file;
+  if (file instanceof Uint8Array) try {
+    doc = new (await core()).HwpDocument(file);
+  } catch (error) {
+    // Read whole, but not a document rhwp can make out: damaged, or another kind of file.
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { unreadable: true });
+  }
+  if (unread?.(doc)) throw Object.assign(new Error("nothing of it could be read"), { unreadable: true });
+  const count = doc.pageCount();
+  state.remove();
+  root.replaceChildren();
+  root.classList.add("pages");
+  bar.hidden = false;
+  status.textContent = say.page(1, count);
+  bar.querySelector(".note")?.remove();
+  if (why) {
+    const note = document.createElement("span");
+    note.className = "note";
+    note.textContent = why;
+    editInstead.before(note);
+  }
+  editInstead.hidden = !editLater;
+  editInstead.textContent = say.edit;
+  editInstead.onclick = editLater ? () => {
+    editInstead.hidden = true;
+    bar.querySelector(".note")?.remove();
+    removeEventListener("scroll", onScroll);
+    near.disconnect();
+    root.replaceChildren();
+    void editLater().then(focusEditor);
+  } : null;
+  const pages = [];
+  for (let index = 0; index < count; index += 1) {
+    const page = document.createElement("div");
+    page.className = "page";
+    page.dataset.page = String(index + 1);
+    pages.push(page);
+  }
+  root.append(...pages);
+  // Pages draw as they come near.
+  const near = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting || entry.target.dataset.drawn) continue;
+      entry.target.dataset.drawn = "1";
+      drawn(doc, Number(entry.target.dataset.page) - 1, entry.target);
+    }
+  }, { rootMargin: "1200px 0px" });
+  for (const page of pages) near.observe(page);
+  let pending = false;
+  function onScroll() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      if (!root.contains(pages[0])) return;
+      const top = bar.getBoundingClientRect().bottom + 8;
+      const at = pages.find((page) => page.getBoundingClientRect().bottom > top);
+      status.textContent = say.page(Number(at?.dataset.page ?? count), count);
+    });
+  }
+  addEventListener("scroll", onScroll, { passive: true });
+  return doc;
+}
+
+// Draws a page in the fonts it names (hangulWords.js): as its SVG meanwhile, where one of them still comes.
+function drawn(doc, at, page) {
+  const markup = doc.renderPageSvg(at), words = svgOf(markup), fonts = fontsIn(markup);
+  if (fontsHere(fonts)) return drawPage(doc, at, page, words, undefined, 794);
+  page.replaceChildren(words);
+  void fontsCome(fonts).then(() => page.isConnected && drawPage(doc, at, page, words, undefined, 794));
+}
+
+// svgOf takes rhwp's drawing of a page as SVG elements, without anything that
+// could run.
+function svgOf(markup) {
+  const parsed = new DOMParser().parseFromString(markup, "image/svg+xml");
+  for (const element of parsed.querySelectorAll("script, foreignObject")) element.remove();
+  for (const element of parsed.querySelectorAll("*")) {
+    for (const attribute of [...element.attributes]) {
+      if (/^on/iu.test(attribute.name) || /^\s*javascript:/iu.test(attribute.value)) element.removeAttribute(attribute.name);
+    }
+  }
+  const svg = document.importNode(parsed.documentElement, true);
+  svg.removeAttribute("height");
+  svg.setAttribute("width", "100%");
+  return svg;
+}
+
+// --- Editing -------------------------------------------------------------
+
+async function edit(leafen, file, bytes, password, unsaved) {
+  const host = document.getElementById("editor");
+  // Till it has the file nothing in its frame is to be pressed.
+  host.classList.add("coming");
+  host.hidden = false;
+  root.hidden = true;
+  // The bar takes its room first: appearing after the page is laid out, it
+  // pushed the page's first line under the ruler.
+  bar.hidden = false;
+  saveButton.hidden = true;
+  stands(keys?.waits() ? say.opening : say.loading);
+  const tellUnsaved = unsaved.changed;
+  const editor = await openStudio(host, handsFiles);
+  if (password !== undefined) tellPassword(editor, password);
+  await editor.loadFile(bytes.slice().buffer, file.name);
+  // An HWPX file, or an HWP once saved as HWPX, stays HWPX.
+  let hwpx = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  saveButton.hidden = false;
+  saveButton.textContent = say.save;
+  stands(say.saved);
+  // Whether there is anything unsaved: the studio counts every change (leafen-changes.js).
+  const changes = async () => (await editor.getSaveProtectionState().catch(() => null))?.changeSeq;
+  let savedAt = await changes();
+  let failedAt, drafts = false;
+  const look = async () => {
+    const now = await changes();
+    const unsaved = drafts || now !== undefined && now !== savedAt;
+    if (saveButton.disabled) {
+      // While saving only a change is told; the save says the rest.
+      if (unsaved && now !== saving) tellUnsaved(true);
+      return;
+    }
+    // A save that failed says so until something changes again.
+    if (unsaved && now !== failedAt) stands(say.unsaved);
+    tellUnsaved(unsaved);
+  };
+  setInterval(() => void look(), 700);
+  // The studio tells each press that may change the document as it comes
+  // (leafen-bridge.js): typing or taking text out counts as unsaved at once,
+  // and a look follows to see what it did; another press is looked at now,
+  // unless something is unsaved already (2026-11-12: closing right after
+  // typing lost the typing without a question).
+  let soon = 0;
+  addEventListener("message", (event) => {
+    if (event.source !== editor.element.contentWindow) return;
+    if (event.data?.leafenStudio === "changed") void look();
+    // Words of a memo not put in yet.
+    if (event.data?.leafenStudio === "draft") (drafts = event.data.holds === true, void look());
+    if (event.data?.leafenStudio !== "input") return;
+    escape.heard(event.data.escape === true);
+    if (event.data.edit === true) tellUnsaved(true);
+    else if (unsaved.told()) return;
+    clearTimeout(soon);
+    soon = setTimeout(() => void look(), event.data.edit === true ? 250 : 0);
+  });
+  // What the save in progress holds.
+  let saving;
+  // The bar's Save, and the studio's own (its menu's and Ctrl+S): the file is the page's.
+  const save = async () => {
+    if (saveButton.disabled) return;
+    saveButton.disabled = true;
+    stands(say.saving);
+    saving = await changes();
+    // Leafen keeps the version when the app says nothing is unsaved, so the
+    // app says so now rather than at its next look (2026-11-07).
+    tellUnsaved(saving !== undefined && saving !== savedAt);
+    try {
+      // One its password opened is shut by it again.
+      const written = (format) => (password !== undefined ? shutAgain(editor, format, password) : format === "hwpx" ? editor.exportHwpx() : editor.exportHwp());
+      let out, type = hwpx ? "application/hwp+zip" : "application/x-hwp", asHwpx = false;
+      if (hwpx) {
+        out = await written("hwpx");
+      } else {
+        // An HWP goes back as HWP only when rhwp reads its own writing back whole.
+        const verify = await editor.exportHwpVerify().catch(() => null);
+        if (verify?.recovered && verify.pageCountBefore === verify.pageCountAfter) {
+          out = await written("hwp");
+        } else {
+          out = await written("hwpx");
+          type = "application/hwp+zip";
+          asHwpx = true;
+        }
+      }
+      // The file keeps the block's name, but for the extension a change of format takes.
+      const renamed = asHwpx ? `${file.name.replace(/\.hwp$/iu, "")}.hwpx` : undefined;
+      const result = await leafen.saveFile(out, renamed ? { name: renamed, contentType: type } : { contentType: type });
+      if (result.ok) {
+        savedAt = saving;
+        // A change made while saving stays unsaved.
+        const now = await changes();
+        tellUnsaved(now !== undefined && now !== savedAt);
+        if (asHwpx) hwpx = true;
+        // A copy kept is the file in view from now on, by its own name.
+        await editor.notifySaved(renamed ?? result.copied?.name).catch(() => undefined);
+        stands(unsaved.told() ? say.unsaved : say.saved);
+        if (asHwpx) leafen.notice(say.savedAsHwpx);
+      } else if (result.conflict) {
+        // The person settled a newer version in Leafen's own question.
+        stands(say.unsaved);
+      } else {
+        // A save that failed says so, not "not saved yet" (2026-10-16).
+        failedAt = saving;
+        stands(say.notSaved);
+        leafen.notice(say.notSavedNotice);
+      }
+    } catch {
+      failedAt = saving;
+      stands(say.notSaved);
+      leafen.notice(say.notSavedNotice);
+    } finally {
+      saveButton.disabled = false;
+      focusEditor();
+    }
+  };
+  saveButton.addEventListener("click", save);
+  // What the studio would print or download, which its frame can't, Leafen
+  // does for it (leafen-bridge.js): it prints the pages the studio drew, the
+  // way the studio's own print and PDF would, and downloads the file of an
+  // export or of "save as"; the studio's own Save is the bar's. A link pressed in the document is Leafen's to open, too.
+  // Of a file a password keeps shut, a PDF or a file in another program's format is told of before it goes (left-open.js).
+  const mayGo = async (shuts) => {
+    if (password === undefined || shuts) return true;
+    escape.taken();
+    const goes = await toldLeftOpen(say.sealed);
+    focusEditor();
+    return goes;
+  };
+  addEventListener("message", async (event) => {
+    if (event.source !== editor.element.contentWindow) return;
+    const { leafenStudio: kind, pages, title, blob, name, pdf, to } = event.data ?? {};
+    if (kind === "print" && Array.isArray(pages)) {
+      if (await mayGo(!pdf)) leafen.printPages(pages, { title: String(title ?? "") }).catch(() => leafen.notice(say.printFailed));
+    } else if (kind === "download" && blob instanceof Blob) {
+      const named = String(name ?? ""), hangul = isHangulName(named);
+      if (!(await mayGo(hangul))) return;
+      // One shut in the studio's own window says nothing outside of what the password opens either.
+      const made = async () => (hangul ? quietPreview(new Uint8Array(await blob.arrayBuffer())) : blob);
+      made().then((out) => leafen.downloadFile(out, named, { contentType: blob.type })).catch(() => leafen.notice(say.downloadFailed));
+    } else if (kind === "save") {
+      void save();
+    } else if (kind === "link") {
+      leafen.openLink(String(to ?? "")).catch(() => leafen.notice(say.linkNowhere));
+    }
+  });
+  // The document has the caret as it shows, so what is typed goes into it, and what was typed meanwhile first.
+  await keys?.told();
+  if (keys?.waits()) await keysCome();
+  // The keys aren't taken from Leafen around the frame for nothing.
+  else if (!hasKeys()) keys?.release(true);
+  await keys?.hand(studioTakes(editor.element, host, () => blankHangul(editor)));
+  host.classList.remove("coming");
+  await look();
+  focusEditor();
+}
+
+// Leafen asks before closing while there are unsaved changes, what is typed before the editor has the file among them.
+// From the first, "nothing": Leafen then keeps the version for a save with
+// nothing changed (2026-11-07).
+function unsavedIn(leafen) {
+  let told = null, changed = false, waits = false;
+  const tell = () => {
+    if ((changed || waits) === told) return;
+    told = changed || waits;
+    leafen.setUnsaved(told).catch(() => undefined);
+  };
+  return {
+    changed: (now) => { changed = now; tell(); },
+    waits: (now) => { waits = now; tell(); },
+    told: () => told === true,
+  };
+}
+
+// What is typed over the window till the editor has the file is kept (typed-ahead.js), and told of as it comes and goes,
+// as unsaved; but what is typed in the box for the file's password.
+function keepTyped(touch, unsaved) {
+  unsaved.changed(false);
+  keys = keepWhileOpening(document.getElementById("views"), {
+    words: typed, fromWindow: !touch, byKey: touch, over: { apart: ".bar, .shut" }, unsaved: unsaved.waits,
+    windowOver: () => document.querySelector(".shut") !== null,
+    say: (what, words) => {
+      const says = what === "kept" ? saveButton.hidden && say.opening : words, on = bar.hidden ? state : status;
+      if (says && on.textContent !== says) on.textContent = says;
+    },
+    ended: () => { keys = null; },
+  });
+}
