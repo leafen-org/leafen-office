@@ -3,8 +3,7 @@
 <h1 align="center">Leafen Office</h1>
 
 <p align="center"><b>The open-source Google Docs alternative.</b><br>
-Made to take your Word, Excel and PowerPoint files just as they are.<br>
-Every feature free.</p>
+Made to take your Word, Excel and PowerPoint files just as they are.</p>
 
 <p align="center"><sub>Version 0.11.0 · comes with Leafen 1.0.0</sub></p>
 
@@ -16,25 +15,22 @@ Every feature free.</p>
 
 <p align="center"><img src="assets/tour.webp" alt="The office in use: a number changed in an Excel budget and its totals following, a sentence added to a Word document, the slides of a PowerPoint presentation, and a line filled in on a Hangul approval form" width="800"></p>
 
-Word, Excel, PowerPoint and Hangul files open in the browser and save in their own formats. Nothing is converted, so the file you edit is still the file other programs open.
+## Why Leafen Office?
 
-## What is Leafen?
+📝 **You already know how to use it.**<br>
+Documents, spreadsheets and slides, with comments and suggestions beside them.
 
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/whole-short-dark.webp">
-  <img src="assets/whole-short-light.webp" alt="Leafen at the top, and its apps below it: Pages, Messenger, Drive, Office, File Collection, Team Quiz, Approvals and Daily Briefing, then rows of games, fading out toward the bottom" width="760">
-</picture></p>
+🔓 **No paid plan.**<br>
+Every feature is free and open source.
 
-Every kind of app, in one place you run yourself: notes, chat, files, documents, and a dozen games. One account opens them all, for you alone or for a whole company. Your AI agents work in them too, and every feature is free.
+📄 **Nothing is converted.**<br>
+Word, Excel and PowerPoint files open in the browser and save in their own formats, so the file you edit is still the file other programs open.
 
-<p align="center">
-  <a href="https://github.com/leafen-org/leafen">Pages</a> ·
-  <a href="https://github.com/leafen-org/leafen-messenger">Messenger</a> ·
-  <a href="https://github.com/leafen-org/leafen-drive">Drive</a> ·
-  <b>Office</b> ·
-  <a href="https://github.com/leafen-org/apps"><b>All the apps</b></a><br>
-  <sub>A new server starts with Pages. Turn on the others from its start screen.</sub>
-</p>
+⏪ **You can always go back.**<br>
+Every file has its version history, and the file as it was before its first edit here is kept for good.
+
+🏠 **Your files stay in your hands.**<br>
+They are kept in [Leafen Drive](https://github.com/leafen-org/leafen-drive), on a computer or a server of your own.
 
 ## Get started
 
@@ -47,6 +43,24 @@ docker compose exec leafen leafen setup link
 ```
 
 The last line prints the address to open. Press **Office** on the start screen, then **Turn on**. Drive comes on with it, since the files are kept there. More is in the [install guide](https://github.com/leafen-org/leafen/blob/main/docs/install.md).
+
+## What is Leafen?
+
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/whole-work-dark.webp">
+  <img src="assets/whole-work-light.webp" alt="Leafen at the top, and its apps below it: Pages, Messenger, Drive, Office, File Collection, Team Quiz, Approvals and Daily Briefing. Under them, faint, five being made: Calendar, Booking, Monitoring, Web Alerts and Signage" width="760">
+</picture></p>
+
+Every kind of app, in one place you run yourself: notes, chat, files and documents. One account opens them all, for you alone or for a whole company. Your AI agents work in them too, and every feature is free.
+
+<p align="center">
+  <a href="https://github.com/leafen-org/leafen">Pages</a> ·
+  <a href="https://github.com/leafen-org/leafen-messenger">Messenger</a> ·
+  <a href="https://github.com/leafen-org/leafen-drive">Drive</a> ·
+  <b>Office</b> ·
+  <a href="https://github.com/leafen-org/apps"><b>All the apps</b></a><br>
+  <sub>A new server starts with Pages. Turn on the others from its start screen. The faint ones are being made.</sub>
+</p>
 
 ## See it in use
 
