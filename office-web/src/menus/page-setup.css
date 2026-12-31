@@ -14,4 +14,12 @@
 .dialog.ask .page-sides > .field > span, .dialog.ask .page-margins > .field > span { font-size: 12px; line-height: 16px; }
 .dialog.ask.page-setup .field > input { width: 100%; min-width: 0; font-size: 14px; }
 .dialog.ask.page-setup .field > input[aria-invalid="true"] { border-color: var(--danger); }
+/* The pages' colour beside the paper, as wide as a margin's box. */
+.page-paper { display: grid; grid-template-columns: minmax(0, 1fr) 75px; gap: 16px; }
+.page-paper .part-opens { display: flex; justify-self: stretch; }
+.page-paper .part-opens > button { flex: 1; min-block-size: 40px; padding-inline: 12px 8px; border-color: var(--outline); }
+.page-paper .part-opens > button:disabled { opacity: 0.5; cursor: default; }
+.page-setup .as-default { margin-inline-end: auto; }
+.page-setup > .dialog-buttons { flex-wrap: wrap; }
+.page-kept { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
 .page-roomless { margin: 0; color: var(--danger); font-size: 13px; line-height: 18px; }

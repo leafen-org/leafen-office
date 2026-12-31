@@ -1,51 +1,8 @@
-diff --git a/crates/engine/src/cmd/review.rs b/crates/engine/src/cmd/review.rs
-index ac7193a..3e15567 100644
---- a/crates/engine/src/cmd/review.rs
-+++ b/crates/engine/src/cmd/review.rs
-@@ -16,7 +16,8 @@ pub use proofing::thesaurus_word;
- 
- pub(crate) use changes::ReviewTarget;
- pub use changes::{
--    DELETION_TEXT_CHARS, DeletionBalloon, deletion_balloons, format_changes, has_deletions, has_format_changes, move_changes, tracking_json,
-+    DELETION_TEXT_CHARS, DeletionBalloon, FormatChange, deletion_balloons, format_changes, has_deletions, has_format_changes, move_changes,
-+    tracking_json,
- };
- use changes::{list_changes, nav_change, resolve_all_then, resolve_sel_then, tracking_options};
- pub use comments::resolve_comment_target;
 diff --git a/crates/engine/src/cmd/review/changes.rs b/crates/engine/src/cmd/review/changes.rs
-index dbb9cb9..5a626a0 100644
+index a6683aa..f14338b 100644
 --- a/crates/engine/src/cmd/review/changes.rs
 +++ b/crates/engine/src/cmd/review/changes.rs
-@@ -1214,18 +1214,37 @@ fn changes(s: &Session) -> Vec<Change> {
-     out
- }
- 
--/// The formatting changes in the body, for balloons: (position, author, properties set).
--pub fn format_changes(s: &Session) -> Vec<(Pos, String, Vec<Value>)> {
-+/// A tracked formatting change in the body, for a balloon.
-+#[derive(Clone, Debug, PartialEq)]
-+pub struct FormatChange {
-+    pub at: Pos,
-+    pub author: String,
-+    /// The properties it set, as the Style Inspector lists them.
-+    pub props: Vec<Value>,
-+    /// The name of the style whose definition it changed; none for a change of the text's own formatting.
-+    pub style: Option<String>,
-+}
-+
-+/// The formatting changes in the body, for balloons.
-+pub fn format_changes(s: &Session) -> Vec<FormatChange> {
-     changes(s)
-         .into_iter()
-         .filter(|c| c.kind == "format")
-         .map(|c| {
-             let author = c.rev.and_then(|r| s.doc.revisions.get(r as usize)).map(|r| r.author.clone()).unwrap_or_default();
--            (c.a, author, c.props)
-+            // A style's paragraph and character properties are listed under one of each.
-+            let nested = |props: Vec<Value>| props.into_iter().flat_map(|p| p["value"].as_array().cloned().unwrap_or_default()).collect();
-+            let style = c.style.as_deref().map(|id| style_name(s, id));
-+            FormatChange { at: c.a, author, props: if style.is_some() { nested(c.props) } else { c.props }, style }
-         })
+@@ -1255,6 +1255,11 @@ pub fn format_changes(s: &Session) -> Vec<(Pos, String, Vec<Value>, Option<Strin
          .collect()
  }
  
@@ -57,7 +14,7 @@ index dbb9cb9..5a626a0 100644
  /// Whether the document has any tracked formatting change (cheap: stops at the first).
  pub fn has_format_changes(doc: &wordcraft_doc::Document) -> bool {
      if doc.last_section.fmt_change.is_some() {
-@@ -1377,6 +1396,9 @@ pub(super) fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
+@@ -1406,6 +1411,9 @@ pub(super) fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
                  if c.kind == "format" {
                      v["description"] = json!(fmt_revisions::describe(&c.props));
                      v["props"] = json!(c.props);
@@ -68,30 +25,42 @@ index dbb9cb9..5a626a0 100644
                  match c.kind {
                      "cellMerge" => v["description"] = json!("Merged cells"),
 diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
-index 519e4fd..865d562 100644
+index 7e4cb2d..4ea48a0 100644
 --- a/crates/engine/src/cmd/tools/compare.rs
 +++ b/crates/engine/src/cmd/tools/compare.rs
-@@ -6,6 +6,7 @@ use super::{
+@@ -7,6 +7,7 @@ use super::{
  };
  use wordcraft_doc::para::OBJ;
  
 +mod definitions;
  mod tables;
  
- /// Compare and Combine take the same settings.
-@@ -96,6 +97,11 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
-     let date = crate::cmd::now_iso();
-     let mut budget = MAX_COMPARE_CELLS;
-     let mut revised = revised;
+ /// Parameters for `review.compare`.
+@@ -128,6 +129,12 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
+     s.doc.revisions.push(crate::cmd::made_revision(RevisionKind::Delete, author.clone(), date.clone()));
+     let del = (s.doc.revisions.len() - 1) as u32;
+     let preserve_del = (!accept_deletions).then_some(del);
 +    // Its lists and styles are named as the result has them before anything in it is compared.
 +    let mut defined = 0usize;
-+    if opts.formatting && !plain_revised {
++    let named = opts.formatting && !plain_revised;
++    if named {
 +        defined = definitions::named_alike(&mut s.doc, &mut revised, &mut |doc| format_revision(doc, &author, &date));
 +    }
      let mut raw_media = std::mem::take(&mut revised.media);
      let mut media_map = BTreeMap::new();
-     let notes = prepare_notes(&mut s.doc, &mut revised, &mut raw_media, &mut media_map, &opts, compare_notes);
-@@ -135,7 +141,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
+     let notes = prepare_notes(&mut s.doc, &mut revised, &mut raw_media, &mut media_map, &opts, compare_notes, preserve_del);
+@@ -158,7 +165,9 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
+     };
+     // Its paragraphs name the revised document's lists: they name the result's (the original's
+     // where the definitions match), so a copied paragraph keeps its list and its number (#6900).
+-    s.doc.adopt_lists(&revised.numbering, &mut new);
++    if !named {
++        s.doc.adopt_lists(&revised.numbering, &mut new);
++    }
+     let mut char_fallbacks = 0usize;
+     let mut table_fallbacks = 0usize;
+     let changes = {
+@@ -172,7 +181,7 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
              budget: &mut budget,
              char_fallbacks: &mut char_fallbacks,
              table_fallbacks: &mut table_fallbacks,
@@ -809,39 +778,3 @@ index 38c151d..51913f5 100644
 +        }
 +    }
 +}
-diff --git a/crates/ui-egui/src/canvas/balloons.rs b/crates/ui-egui/src/canvas/balloons.rs
-index 69f0359..cf17b27 100644
---- a/crates/ui-egui/src/canvas/balloons.rs
-+++ b/crates/ui-egui/src/canvas/balloons.rs
-@@ -254,10 +254,15 @@ fn collect_items(app: &WordApp, layout: &DocLayout, only_shown: bool, shown: Opt
-         }
-     };
-     if markup.formatting {
--        for (pos, author, props) in wordcraft_engine::cmd::review::format_changes(&app.session).into_iter().take(MAX_REVISIONS) {
--            let what = crate::panes::describe_props(&props).join(", ");
-+        for change in wordcraft_engine::cmd::review::format_changes(&app.session).into_iter().take(MAX_REVISIONS) {
-+            let mut what = crate::panes::describe_props(&change.props).join(", ");
-+            // A change of a style's definition says which style first.
-+            if let Some(name) = &change.style {
-+                let style = crate::i18n::fmt(tl!("Style: {style}"), &[("style", name)]);
-+                what = if what.is_empty() { style } else { format!("{style} ({what})") };
-+            }
-             let text = if what.is_empty() { tl!("Formatted").to_string() } else { format!("{}: {what}", tl!("Formatted")) };
--            revision(&mut cards, pos, RevisionKind::Changed, author, text);
-+            revision(&mut cards, change.at, RevisionKind::Changed, change.author, text);
-         }
-     }
-     if markup.insertions_deletions {
-diff --git a/crates/ui-egui/src/panes/tests.rs b/crates/ui-egui/src/panes/tests.rs
-index 9f6f04b..571edd7 100644
---- a/crates/ui-egui/src/panes/tests.rs
-+++ b/crates/ui-egui/src/panes/tests.rs
-@@ -741,7 +741,7 @@ fn a_formatting_change_is_told_once_in_words() {
-         app.run(command, params).unwrap();
-         let change = wordcraft_engine::cmd::review::format_changes(&app.session).into_iter().next().expect("a tracked change");
-         app.run("edit.undo", json!({})).unwrap();
--        super::describe_props(&change.2)
-+        super::describe_props(&change.props)
-     };
-     assert_eq!(told("format.bold", json!({"value": true})), ["Bold"]);
-     assert_eq!(told("format.size", json!({"size": 20})), ["Size: 20 pt"]);

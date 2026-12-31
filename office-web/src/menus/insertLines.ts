@@ -1,16 +1,19 @@
 // Rows and columns put into a sheet: every line that puts some in does it here. The engine puts them in bare, and a
 // total goes on ending where it did: a row put under the last of a list had none of the list's looks, and what was
 // written in it was left out of the total below, without a word. So the new ones take the formats of the one chosen
-// beside them, and a formula right after them that took all up to its own row (totalsReach.ts) takes them too. No other
-// formula is changed, and none for a value it hasn't yet: what is put in is empty.
+// beside them, a formula right after them that took all up to its own row (totalsReach.ts) takes them too, and so does
+// what else stands on the list, a chart of it before all (listReach.ts). No other formula is changed, and none for a
+// value it hasn't yet: what is put in is empty.
 import { keysWait } from "../held";
 import { t } from "../i18n";
+import type { Call } from "../engineCalls";
+import { chartsLonger, checksLonger, rulesLonger, type ListBook, type Way } from "./listReach";
 import { letters, spanAt, spanOf } from "./sheetPlaces";
+import type { Rule } from "./sheetRules";
 import { reaching } from "./totalsReach";
-import type { Do, Doing, Here, Line, OwnKeys } from "./types";
+import { quietly, type Do, type Doing, type Here, type Line, type OwnKeys } from "./types";
 
-type Way = "rows" | "columns";
-type Book = { selection: string; activeCell: string; activeSheet: number; sheets: { usedRange?: string | null; protected?: boolean }[] };
+type Book = ListBook & { sheets: { usedRange?: string | null }[] };
 
 /** Puts as many rows or columns in as are chosen, before them or after: those of `chosen`, by their numbers, or of the cells chosen when it is pressed. What is typed at once goes into the new ones. */
 export const putIn = (way: Way, after: boolean, chosen?: [number, number]): Do => (doing) => keysWait(put(doing, way, after, chosen));
@@ -26,17 +29,29 @@ async function put(doing: Doing, way: Way, after: boolean, chosen?: [number, num
   const made = await (rows ? doing.run("home.insertRows", { rows: named(at, next - 1) }) : doing.run("home.insertColumns", { cols: named(at, next - 1) }));
   // Undefined where it was refused, which has been told.
   if (made === undefined || !book) return;
-  const { usedRange, protected: locked } = book.sheets[book.activeSheet] ?? {};
+  const sheet = book.sheets[book.activeSheet];
+  const { usedRange, protected: locked } = sheet ?? {};
   // A protected sheet that takes them takes nothing written over a locked cell.
   if (locked) return;
   const used = spanOf(usedRange);
   const line = rows ? `A${next}:${letters(used.columns[1])}${next}` : `${letters(next)}1:${letters(next)}${used.rows[1]}`;
-  const [, , read] = await Promise.all([
+  // What stands on the lines before them is made longer without a word where the engine wouldn't.
+  const quiet = quietly(doing);
+  const send = (calls: Call[]) => Promise.all(calls.map(([command, params]) => quiet(command, params).catch(() => undefined)));
+  const charts = chartsLonger(book, way, at - 1, count);
+  // The looks are those of the line chosen, and so are the rules for them: those over the lines before, put in after those.
+  const [ruled, checked] = [after && Boolean(sheet.conditionalFormats), after && Boolean(sheet.validations)];
+  // Asked first, what a protected sheet takes is known to all that is sent with it, which goes together: a chart of
+  // another sheet is made longer there and back within a frame.
+  const [told, , , read, checks] = await Promise.all([
+    ruled || charts.length ? quiet("home.manageRules", {}).catch(() => undefined) : undefined,
     after
       ? doing.run("edit.autoFill", { source: named(to, to), target: named(to, next - 1), mode: "formats" })
       : doing.run("edit.autoFill", { source: named(next, next), target: named(at, next), mode: "formats" }),
     doing.run("selection.set", { range: book.selection, active: book.activeCell }),
     doing.run("sheet.read", { range: line, formulas: true }),
+    checked ? checksLonger(quiet, sheet.name, way, at - 1, count).catch(() => []) : [],
+    send(charts),
   ]);
   const found = ((read as { values?: unknown[][] } | null | undefined)?.values ?? []).flat();
   // Written together, those next to each other as one piece: a wide list has a total beside each of its rows.
@@ -51,7 +66,8 @@ async function put(doing: Doing, way: Way, after: boolean, chosen?: [number, num
     else values.push([formula as string]);
     ended = n;
   });
-  if (areas.length) await doing.run("range.setValues", { areas });
+  const rules = ruled ? rulesLonger((told as { rules?: Rule[] } | undefined)?.rules ?? [], book.themeColors ?? [], way, at - 1, count) : [];
+  await Promise.all([areas.length && doing.run("range.setValues", { areas }), send([...rules, ...checks])]);
 }
 
 const counted = (one: Parameters<typeof t>[0], many: Parameters<typeof t>[0], way: Way) => (here: Here) => {

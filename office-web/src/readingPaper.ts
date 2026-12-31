@@ -5,10 +5,11 @@
 // it is about to print, which gives no time; a screen's own button has it drawn first (`printRead`, shared-web printRead.ts).
 import type { ReadToPrint } from "@leafen/shared-web/printRead";
 
-/** What the light view draws a sheet and a deck with (light-sheet.js, light-deck-paper.js), as far as printing them goes. */
+/** What the light view draws a file with (light-sheet.js, light-deck-paper.js, light.js), as far as printing it goes. */
 type Drawn = ReadToPrint & {
   sheetRead?: { drawUsed?: (atOnce?: boolean) => Promise<void>; drawOver?: () => Promise<void> };
   deckRead?: { ready: () => Promise<void>; now: () => HTMLElement; release: () => void };
+  wordRead?: { ready?: () => Promise<void> };
 };
 /** What is read; "seen" are pages the server draws for one who may not take the file (seen.ts), which print as far as they are drawn. */
 export type PaperKind = "docx" | "xlsx" | "pptx" | "hwp" | "seen";
@@ -107,16 +108,18 @@ const shown = (): HTMLElement | undefined => {
   return [...readHere.keys()].reverse().find((root) => !root.closest("[inert]") && (root.checkVisibility?.() ?? !root.hidden));
 };
 
-/** Has what is drawn to read in `root` print whole, for as long as it is there; `drawAll` draws a Hangul file's pages that never came near. */
-export function printsWhole(root: HTMLElement, kind: PaperKind, drawAll?: () => void): void {
+/** Has what is drawn to read in `root` print whole, for as long as it is there; `drawAll` draws a Hangul file's pages that never came near, and `whole` is done once they are as they stay. */
+export function printsWhole(root: HTMLElement, kind: PaperKind, drawAll?: () => void, whole?: () => Promise<void>): void {
   styles();
   readHere.delete(root);
   readHere.set(root, { kind, drawAll });
   const drawn = root as Drawn;
   drawn.printRead = async () => {
     drawAll?.();
+    await whole?.();
     if (kind === "xlsx") await drawn.sheetRead?.drawUsed?.();
     if (kind === "pptx") await drawn.deckRead?.ready();
+    if (kind === "docx") await drawn.wordRead?.ready?.();
   };
 }
 

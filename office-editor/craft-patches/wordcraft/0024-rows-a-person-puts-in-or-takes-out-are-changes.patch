@@ -1,8 +1,8 @@
 diff --git a/crates/doc/src/edit.rs b/crates/doc/src/edit.rs
-index bdd0248..6e11d7f 100644
+index 5e57fd2..7fa30a3 100644
 --- a/crates/doc/src/edit.rs
 +++ b/crates/doc/src/edit.rs
-@@ -789,6 +789,17 @@ fn trim_para(para: &Paragraph, from: usize, to: usize, clear_section: bool) -> P
+@@ -1147,6 +1147,17 @@ fn trim_para(para: &Paragraph, from: usize, to: usize, clear_section: bool) -> P
      }
      p
  }
@@ -20,7 +20,7 @@ index bdd0248..6e11d7f 100644
  impl Document {
      /// Convert notes between footnotes and endnotes: footnotes (`foot`) become endnotes and
      /// endnotes (`end`) footnotes, both at once to swap them. Each note's kind changes, as do its
-@@ -973,6 +984,43 @@ impl Document {
+@@ -1331,6 +1342,43 @@ impl Document {
          out
      }
  
@@ -64,7 +64,7 @@ index bdd0248..6e11d7f 100644
      /// Delete `a..b`. Returns the position where the deletion collapsed to. On error the document
      /// is unchanged: both ends are checked before anything is deleted.
      pub fn delete_range(&mut self, a: &Pos, b: &Pos) -> Result<Pos> {
-@@ -1083,8 +1131,7 @@ impl Document {
+@@ -1441,8 +1489,7 @@ impl Document {
          }
          // Different containers (range enters or leaves a table): clear text in every paragraph
          // inside, then remove the tables it covers whole (below).
@@ -74,7 +74,7 @@ index bdd0248..6e11d7f 100644
          let paths = self.paths_between(&a, &b);
          for p in paths.iter().rev() {
              let (from, to) = {
-@@ -1095,34 +1142,9 @@ impl Document {
+@@ -1453,34 +1500,9 @@ impl Document {
              };
              self.para_mut(a.story, p)?.delete_except(from, to, &kept_in(p))?;
          }
@@ -129,10 +129,10 @@ index 8001977..c054bd1 100644
          let mut p = self.clone();
          if let Some(l) = p.0.last_mut() {
 diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
-index 9410ad0..b19297c 100644
+index 3170f03..9b041b6 100644
 --- a/crates/engine/src/cmd.rs
 +++ b/crates/engine/src/cmd.rs
-@@ -264,8 +264,11 @@ pub fn remove_empty_para(s: &mut Session, story: StoryRef, path: &wordcraft_doc:
+@@ -310,8 +310,11 @@ pub fn remove_empty_para(s: &mut Session, story: StoryRef, path: &wordcraft_doc:
  }
  
  /// Whether a tracked deletion of `a..b` would change anything: any non-deleted run intersects
@@ -145,7 +145,7 @@ index 9410ad0..b19297c 100644
      let paths = s.doc.paths_between(a, b);
      for path in &paths {
          let Some(p) = s.doc.para(a.story, path) else { continue };
-@@ -300,10 +303,22 @@ pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, Cmd
+@@ -346,10 +349,22 @@ pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, Cmd
      track_delete_as(s, a, b, rid).map(|e| e.at)
  }
  
@@ -170,7 +170,7 @@ index 9410ad0..b19297c 100644
      // Remove text this author inserted (it never existed for the reader); mark the rest.
      let paths = s.doc.paths_between(a, b);
      for path in paths.iter().rev() {
-@@ -345,6 +360,13 @@ pub(crate) fn track_delete_as(s: &mut Session, a: &Pos, b: &Pos, rid: u32) -> Re
+@@ -391,6 +406,13 @@ pub(crate) fn track_delete_as(s: &mut Session, a: &Pos, b: &Pos, rid: u32) -> Re
                  }
                  changed = true;
              }
@@ -184,7 +184,7 @@ index 9410ad0..b19297c 100644
          }
      }
      Ok(TrackDeleteEffect { at: a.clone(), changed })
-@@ -552,6 +574,20 @@ fn split_para_as(s: &mut Session, at: &Pos, enter: bool) -> Result<Pos, CmdError
+@@ -654,6 +676,20 @@ fn split_para_as(s: &mut Session, at: &Pos, enter: bool) -> Result<Pos, CmdError
      Ok(new)
  }
  
@@ -206,10 +206,10 @@ index 9410ad0..b19297c 100644
  pub fn iso_from_unix_secs(secs: u64) -> String {
      use chrono::Datelike;
 diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
-index 38f05f6..5124648 100644
+index 32d0972..bb3daf3 100644
 --- a/crates/engine/src/cmd/edit.rs
 +++ b/crates/engine/src/cmd/edit.rs
-@@ -260,19 +260,15 @@ pub(crate) fn copy_result(s: &mut Session, f: Fragment, text: String) -> CmdResu
+@@ -266,19 +266,15 @@ pub(crate) fn copy_result(s: &mut Session, mut f: Fragment, text: String) -> Cmd
  fn cut(s: &mut Session, _: &Value) -> CmdResult {
      let whole = super::table::selected_table(s);
      let r = copy_with(s, whole.as_ref())?;
@@ -234,7 +234,7 @@ index 38f05f6..5124648 100644
          super::controls::restore_placeholder(s)?;
          return Ok(r);
 diff --git a/crates/engine/src/cmd/insert/objects.rs b/crates/engine/src/cmd/insert/objects.rs
-index 09b24f6..be30d36 100644
+index 0d663d1..d0bb237 100644
 --- a/crates/engine/src/cmd/insert/objects.rs
 +++ b/crates/engine/src/cmd/insert/objects.rs
 @@ -4,13 +4,14 @@ use super::{
@@ -255,7 +255,7 @@ index 09b24f6..be30d36 100644
      };
      s.doc.insert_block(at.story, &insert_at, block)?;
 diff --git a/crates/engine/src/cmd/moves.rs b/crates/engine/src/cmd/moves.rs
-index 8bd1665..8a889fc 100644
+index 3c6c6c6..f7c61f8 100644
 --- a/crates/engine/src/cmd/moves.rs
 +++ b/crates/engine/src/cmd/moves.rs
 @@ -50,12 +50,15 @@ fn in_use(s: &Session, rev: u32) -> bool {
@@ -276,97 +276,97 @@ index 8bd1665..8a889fc 100644
      let rid = (s.doc.revisions.len() - 1) as u32;
      let at = track_delete_as(s, &a, &b, rid)?.at;
 diff --git a/crates/engine/src/cmd/paste.rs b/crates/engine/src/cmd/paste.rs
-index cda2a33..ee170f9 100644
+index 5a2db81..9dbc492 100644
 --- a/crates/engine/src/cmd/paste.rs
 +++ b/crates/engine/src/cmd/paste.rs
-@@ -532,6 +532,8 @@ pub fn insert_as_is(s: &mut Session, mut frag: Fragment) -> Result<(), CmdError>
+@@ -794,6 +794,8 @@ fn replace_with_fragment(s: &mut Session, mut frag: Fragment, spaced: bool) -> R
                  p.mark.del = None;
              });
          }
 +        // A pasted table's rows are put in as its text is: rejecting it leaves no empty table.
 +        super::review::put_in_tables(s, &mut frag.blocks);
      }
-     let before_props = track.then(|| s.doc.para_at(&at).map(|p| p.props.clone())).flatten();
-     let end = s.doc.insert_fragment(&at, &frag)?;
+     if space {
+         super::paste_text_in(s, " ", rid)?;
 diff --git a/crates/engine/src/cmd/paste_cells.rs b/crates/engine/src/cmd/paste_cells.rs
-index fc86635..e4c1b32 100644
+index 65fc379..e95e646 100644
 --- a/crates/engine/src/cmd/paste_cells.rs
 +++ b/crates/engine/src/cmd/paste_cells.rs
-@@ -163,7 +163,7 @@ pub(super) fn paste_over_selection(s: &mut Session, frag: &Fragment) -> Result<b
+@@ -226,7 +226,7 @@ pub(super) fn paste_over_selection(s: &mut Session, frag: &Fragment) -> Result<b
  /// A copied table pasted with the caret in a table cell, as Word's default Paste does it.
  /// `false` (nothing done; the caller pastes as before, nesting the table) when:
  /// - the selection is not a caret in a cell, or the clipboard is not one table;
 -/// - Track Changes is on (the cell edits aren't tracked here);
 +/// - Track Changes is on and cells would be overwritten (that isn't tracked here; rows put in are);
- /// - the copied table has merged cells, ragged rows, empty cells, objects other than inline pictures,
- ///   a paragraph with a section break, or a control wrapping the table, a row or a cell;
- /// - the destination table has merged cells or offset rows, or an overwrite would affect a
-@@ -173,14 +173,15 @@ pub(super) fn paste_over_selection(s: &mut Session, frag: &Fragment) -> Result<b
- /// - the destination has one column and the copy more (a layout wrapper), or the paste would pass
- ///   the limits on a table's rows or columns.
- pub fn paste_cells(s: &mut Session, frag: &Fragment) -> Result<bool, CmdError> {
+ /// - the copied table has ragged rows (rows must cover the same grid columns), offset rows, empty
+ ///   cells, objects other than inline pictures, a paragraph with a section break, or a control
+ ///   wrapping the table, a row or a cell; or a vertical merge the copy does not hold whole (a
+@@ -250,14 +250,15 @@ pub(super) fn paste_cells_merging_formatting(s: &mut Session, frag: &Fragment) -
+ }
+ 
+ fn paste_cells_with_formatting(s: &mut Session, frag: &Fragment, formatting: CellFormatting) -> Result<bool, CmdError> {
 -    if s.doc.settings.track_changes || !s.sel.is_collapsed() || s.cell_range().is_some() {
 +    if !s.sel.is_collapsed() || s.cell_range().is_some() {
          return Ok(false);
      }
      let Some(src) = lone_table(&frag.blocks) else { return Ok(false) };
-     let Some(src_cols) = plain_source(src) else { return Ok(false) };
+     let Some(shape) = source_shape(src) else { return Ok(false) };
      let Some((tp, row0, col0)) = s.sel.focus.path.cell() else { return Ok(false) };
      let Some(dest) = s.doc.table(s.sel.focus.story, &tp) else { return Ok(false) };
--    if plan(dest, src, src_cols, row0, col0, true).is_none() {
+-    if plan(dest, src, &shape, row0, col0, true).is_none() {
 +    let track = s.doc.settings.track_changes;
-+    if plan(dest, src, src_cols, row0, col0, true).is_none_or(|p| track && matches!(p, Plan::Overwrite)) {
++    if plan(dest, src, &shape, row0, col0, true).is_none_or(|p| track && matches!(p, Plan::Overwrite)) {
          return Ok(false);
      }
      // A caret in a control that shows its placeholder: the edit rules would select the
-@@ -202,7 +203,7 @@ pub fn paste_cells(s: &mut Session, frag: &Fragment) -> Result<bool, CmdError> {
+@@ -279,7 +280,7 @@ fn paste_cells_with_formatting(s: &mut Session, frag: &Fragment, formatting: Cel
      let Some((tp, row0, col0)) = at.path.cell() else { return Ok(false) };
      let story = at.story;
      let Some(dest) = s.doc.table(story, &tp) else { return Ok(false) };
--    let Some(edit) = plan(dest, src, src_cols, row0, col0, true) else { return Ok(false) };
-+    let Some(edit) = plan(dest, src, src_cols, row0, col0, true).filter(|p| !track || matches!(p, Plan::InsertRows)) else { return Ok(false) };
-     apply_plan(s, frag, story, &tp, row0, col0, edit)?;
+-    let Some(edit) = plan(dest, src, &shape, row0, col0, true) else { return Ok(false) };
++    let Some(edit) = plan(dest, src, &shape, row0, col0, true).filter(|p| !track || matches!(p, Plan::InsertRows)) else { return Ok(false) };
+     apply_plan(s, frag, story, &tp, (row0, col0), edit, formatting)?;
      Ok(true)
  }
-@@ -213,7 +214,11 @@ fn apply_plan(s: &mut Session, frag: &Fragment, story: StoryRef, tp: &Path, row0
+@@ -298,7 +299,11 @@ fn apply_plan(
      let src = lone_table(&blocks).ok_or_else(|| CmdError::Failed("the copied table is missing".into()))?;
      let t = s.doc.table_mut(story, tp)?;
      let first = match plan {
--        Plan::InsertRows => insert_source_rows(t, src, row0),
+-        Plan::InsertRows => insert_source_rows(t, src, row0, formatting),
 +        Plan::InsertRows => {
-+            let first = insert_source_rows(t, src, row0);
++            let first = insert_source_rows(t, src, row0, formatting);
 +            super::review::put_in(s, story, tp, row0..row0.saturating_add(src.rows.len()))?;
 +            first
 +        }
-         Plan::Overwrite => overwrite_cells(t, src, row0, col0),
+         Plan::Overwrite => overwrite_cells(t, src, row0, col0, formatting),
      };
      super::table::touch_cells(s, tp)?;
-@@ -233,6 +238,8 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize) -> (usize, usize) {
+@@ -344,6 +349,8 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize, formatting: CellFor
          .map(|sr| {
              let mut row = Row { props: template.props.clone(), ..Row::default() };
              row.props.header = false;
 +            // A tracked insertion or deletion is that row's own.
 +            (row.props.ins, row.props.del) = (None, None);
-             row.cells = template
-                 .cells
-                 .iter()
+             row.cells = grid_starts(sr)
+                 .into_iter()
+                 .filter_map(|(start, sc)| {
 diff --git a/crates/engine/src/cmd/review.rs b/crates/engine/src/cmd/review.rs
-index 8568da3..fddd848 100644
+index 19ffe61..8b9930a 100644
 --- a/crates/engine/src/cmd/review.rs
 +++ b/crates/engine/src/cmd/review.rs
-@@ -24,6 +24,7 @@ use changes::{list_changes, nav_change, resolve_all_then, resolve_sel_then, trac
- pub use comments::resolve_comment_target;
- pub use comments::{comment_list, comment_range_at_caret};
+@@ -22,6 +22,7 @@ pub use changes::{
+ use changes::{list_changes, nav_change, resolve_all_then, resolve_sel_then, tracking_options};
+ pub use comments::{comment_list, comment_range_at_caret, discussion_root, resolve_comment_target};
  use comments::{comments_change, delete_comment, edit_comment, list_comments, nav_comment, new_comment, reply, resolve_comment};
 +pub(crate) use rows::{put_in, put_in_tables, take_out_covered, take_out_tracked, taken_out};
  use proofing::{all_issues, issue_at, next_issue, suggestions, thesaurus, word_count};
  
  pub fn specs() -> Vec<CommandSpec> {
 diff --git a/crates/engine/src/cmd/review/changes.rs b/crates/engine/src/cmd/review/changes.rs
-index 1f5713f..40194f4 100644
+index 380c4d6..895ad9c 100644
 --- a/crates/engine/src/cmd/review/changes.rs
 +++ b/crates/engine/src/cmd/review/changes.rs
-@@ -1209,7 +1209,7 @@ fn row_at(s: &Session, at: &Pos, to: Option<usize>) -> Option<(wordcraft_doc::Pa
+@@ -1237,7 +1237,7 @@ fn row_at(s: &Session, at: &Pos, to: Option<usize>) -> Option<(wordcraft_doc::Pa
      let marks = &s.doc.table(at.story, &found.0)?.rows.get(found.1)?.props;
      let p = s.doc.para_at(at)?;
      let (from, to) = (at.off, to.unwrap_or(at.off));
@@ -375,7 +375,7 @@ index 1f5713f..40194f4 100644
      let mut others =
          p.run_ranges().filter(|(r, _)| r.start <= to && from <= r.end && (r.start < to || from < r.end)).map(|(_, c)| theirs(c)).peekable();
      (others.peek().is_none() || others.any(|one| one)).then_some(found)
-@@ -1227,8 +1227,14 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1255,8 +1255,14 @@ fn changes(s: &Session) -> Vec<Change> {
      }
      // The row put in or taken out whole the last paragraph was in, and its change's place in the list.
      let mut whole: Option<(Vec<u32>, wordcraft_doc::props::RowProps, usize)> = None;
@@ -390,7 +390,7 @@ index 1f5713f..40194f4 100644
          if !whole.as_ref().is_some_and(|(row, ..)| path.0.starts_with(row)) {
              let last = whole.take();
              if let Some(row) = rows::row_of(&s.doc, StoryRef::Body, &path)
-@@ -1253,7 +1259,7 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1281,7 +1287,7 @@ fn changes(s: &Session) -> Vec<Change> {
          }
          // What goes with its row is told with it.
          let told = |ins: Option<u32>, del: Option<u32>| {
@@ -399,7 +399,7 @@ index 1f5713f..40194f4 100644
          };
          // A table's, row's and cell's changes sit at the start of the cell's first paragraph.
          // At the cell's first paragraph of its own: after a nested table that starts the cell, say.
-@@ -1323,14 +1329,21 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1351,14 +1357,21 @@ fn changes(s: &Session) -> Vec<Change> {
              let end = mk(&path, p.len());
              out.push(Change::format(end.clone(), end, ch.rev, fmt_revisions::char_diff(&p.mark)));
          }
@@ -645,10 +645,10 @@ index 3395e00..17dc2cc 100644
  pub(super) fn resolve_rows(doc: &mut Document, accept: bool) -> bool {
      let mut gone = in_blocks(&mut doc.body, accept);
 diff --git a/crates/engine/src/cmd/table/clear.rs b/crates/engine/src/cmd/table/clear.rs
-index 2412366..f5de7c9 100644
+index b97efc5..70c6a42 100644
 --- a/crates/engine/src/cmd/table/clear.rs
 +++ b/crates/engine/src/cmd/table/clear.rs
-@@ -128,9 +128,8 @@ pub(super) fn text_spans(s: &Session, story: StoryRef, prefixes: &[Vec<u32>]) ->
+@@ -141,9 +141,8 @@ pub(super) fn text_spans(s: &Session, story: StoryRef, prefixes: &[Vec<u32>]) ->
  
  /// Before a table deletion removes the text `spans`: refuse when that deletes a content control
  /// locked against deletion or edits content locked against editing (#1329). With Track Changes
@@ -660,7 +660,7 @@ index 2412366..f5de7c9 100644
  /// nothing for Reject All to restore and the structure goes as without tracking; with only text
  /// already marked deleted, nothing changes (removing it would lose what Reject All restores).
  pub(super) fn guard_delete(s: &mut Session, spans: &[(Pos, Pos)]) -> Result<Option<Value>, CmdError> {
-@@ -158,6 +157,26 @@ pub(super) fn guard_delete(s: &mut Session, spans: &[(Pos, Pos)]) -> Result<Opti
+@@ -171,6 +170,26 @@ pub(super) fn guard_delete(s: &mut Session, spans: &[(Pos, Pos)]) -> Result<Opti
      sel_result(s).map(Some)
  }
  
@@ -705,7 +705,7 @@ index 034e2dc..02c00f2 100644
      first.extend([0, 0, 0]);
      s.sel = Selection::caret(Pos { story, path: Path(first), off: 0 });
 diff --git a/crates/engine/src/cmd/table/structure.rs b/crates/engine/src/cmd/table/structure.rs
-index bb5e293..ec5a3c8 100644
+index 10046b3..ae665e0 100644
 --- a/crates/engine/src/cmd/table/structure.rs
 +++ b/crates/engine/src/cmd/table/structure.rs
 @@ -1,5 +1,5 @@
@@ -735,7 +735,7 @@ index bb5e293..ec5a3c8 100644
  }
  
  /// Insert Left / Right: a column beside the caret's cell; the caret goes into it.
-@@ -43,9 +48,8 @@ pub(super) fn del_row(s: &mut Session, _: &Value) -> CmdResult {
+@@ -52,9 +57,8 @@ pub(super) fn del_row(s: &mut Session, _: &Value) -> CmdResult {
      if rows.len() >= s.doc.table(story, &tp).map_or(0, |t| t.rows.len()) {
          return del_table(s, &Value::Null);
      }
@@ -747,7 +747,7 @@ index bb5e293..ec5a3c8 100644
          return Ok(done);
      }
      let t = s.doc.table_mut(story, &tp)?;
-@@ -125,8 +129,8 @@ pub(in crate::cmd) fn selected_table(s: &Session) -> Option<Path> {
+@@ -135,8 +139,8 @@ pub(in crate::cmd) fn selected_table(s: &Session) -> Option<Path> {
  pub(in crate::cmd) fn delete_table_at(s: &mut Session, tp: &Path) -> CmdResult {
      let tp = tp.clone();
      let story = s.sel.focus.story;
@@ -776,10 +776,10 @@ index 259af94..067c576 100644
      first.extend([0, 0, 0]);
      s.sel = Selection::caret(Pos { story: pos.story, path: Path(first), off: 0 });
 diff --git a/crates/engine/src/cmd/text/autoformat.rs b/crates/engine/src/cmd/text/autoformat.rs
-index 3b76068..5946bdf 100644
+index e2127ff..8464091 100644
 --- a/crates/engine/src/cmd/text/autoformat.rs
 +++ b/crates/engine/src/cmd/text/autoformat.rs
-@@ -422,8 +422,7 @@ fn delete_typed_line(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
+@@ -504,8 +504,7 @@ fn delete_typed_line(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
  /// Replace the "+---+" characters with a one-row table across the text width, each column as
  /// wide as its share of the hyphens; the emptied paragraph stays after the table and the caret
  /// goes into the first cell. With Track Changes on, the characters are marked deleted (or
@@ -789,7 +789,7 @@ index 3b76068..5946bdf 100644
  pub(super) fn apply_table_line(s: &mut Session, at: &Pos, cols: &[usize]) -> Result<(), CmdError> {
      let total = cols.iter().sum::<usize>().max(1) as f32;
      let block = at.path.0.first().copied().unwrap_or(0) as usize;
-@@ -439,7 +438,9 @@ pub(super) fn apply_table_line(s: &mut Session, at: &Pos, cols: &[usize]) -> Res
+@@ -521,7 +520,9 @@ pub(super) fn apply_table_line(s: &mut Session, at: &Pos, cols: &[usize]) -> Res
          }
      }
      delete_typed_line(s, at)?;
@@ -801,10 +801,10 @@ index 3b76068..5946bdf 100644
      first.extend([0, 0, 0]);
      s.sel = Selection::caret(Pos { story: at.story, path: Path(first), off: 0 });
 diff --git a/crates/engine/src/cmd/text/enter_tab.rs b/crates/engine/src/cmd/text/enter_tab.rs
-index 4ce59c4..d8a7143 100644
+index a67cd3e..6ef3c05 100644
 --- a/crates/engine/src/cmd/text/enter_tab.rs
 +++ b/crates/engine/src/cmd/text/enter_tab.rs
-@@ -195,6 +195,8 @@ pub(super) fn tab(s: &mut Session, _: &Value) -> CmdResult {
+@@ -218,6 +218,8 @@ pub(super) fn tab(s: &mut Session, _: &Value) -> CmdResult {
          if nr >= t.rows.len() {
              let t = s.doc.table_mut(story, &tpath)?;
              t.insert_row(nr, r);
@@ -814,22 +814,22 @@ index 4ce59c4..d8a7143 100644
          let mut path = tpath.0.clone();
          path.extend([nr as u32, nc as u32, 0]);
 diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
-index ffaf5c6..dd86d1a 100644
+index 651f659..f5ae928 100644
 --- a/crates/engine/src/tests.rs
 +++ b/crates/engine/src/tests.rs
-@@ -28,6 +28,7 @@ mod paragraph_sort;
- mod paste_table_in_cell;
+@@ -32,6 +32,7 @@ mod paste_table_in_cell;
  mod revision_checks;
+ mod similar;
  mod table_sort;
 +mod tracked_rows;
  mod typing;
+ mod unbold_pasted;
  mod wordart;
- 
 diff --git a/crates/engine/src/tests/paste_table_in_cell.rs b/crates/engine/src/tests/paste_table_in_cell.rs
-index 643f001..d1761c1 100644
+index e6869dd..25cec19 100644
 --- a/crates/engine/src/tests/paste_table_in_cell.rs
 +++ b/crates/engine/src/tests/paste_table_in_cell.rs
-@@ -338,10 +338,10 @@ fn what_cannot_be_laid_over_the_cells_nests_as_before() {
+@@ -339,10 +339,10 @@ fn what_cannot_be_laid_over_the_cells_nests_as_before() {
      }
      copy(&mut s, table("s", 1, 1));
      nests(&mut s);
@@ -844,10 +844,10 @@ index 643f001..d1761c1 100644
  }
  
 diff --git a/crates/engine/src/tests/revision_checks.rs b/crates/engine/src/tests/revision_checks.rs
-index 2b9eedc..2100cad 100644
+index 9a7b7a6..6b37dc0 100644
 --- a/crates/engine/src/tests/revision_checks.rs
 +++ b/crates/engine/src/tests/revision_checks.rs
-@@ -249,18 +249,21 @@ fn tracked_unlink_keeps_the_result_as_plain_text() {
+@@ -388,18 +388,21 @@ fn tracked_unlink_keeps_the_result_as_plain_text() {
  }
  
  #[test]
@@ -1123,10 +1123,10 @@ index 0000000..ceb6c74
 +    }
 +}
 diff --git a/crates/engine/src/tests/typing.rs b/crates/engine/src/tests/typing.rs
-index 4fc0883..a962eba 100644
+index 361e3d2..5f8596a 100644
 --- a/crates/engine/src/tests/typing.rs
 +++ b/crates/engine/src/tests/typing.rs
-@@ -942,10 +942,9 @@ fn a_tracked_table_line_keeps_its_characters_as_a_deletion() {
+@@ -1112,10 +1112,9 @@ fn a_tracked_table_line_keeps_its_characters_as_a_deletion() {
      assert_eq!(s.doc.body.iter().filter(|b| b.as_para().is_none()).count(), 1, "{:?}", paras(&s));
      run(&mut s, "edit.undo", json!({}));
      run(&mut s, "review.rejectAll", json!({}));

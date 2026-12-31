@@ -163,7 +163,8 @@ export function hangulMenus({ korean, hwpx }: { korean: boolean; hwpx: boolean }
           emojiLine,
           studio("insert.symbol", "insert:symbols"),
         ]),
-        studio("insert.equation", "insert:equation"),
+        // By the name its window has, and Hangul's own: the documents' menu calls one by another.
+        studio("caption.equation", "insert:equation"),
         "line",
         { label: "insert.horizontalLine", do: (doing) => doing.run("ext:leafen-line"), off: (here) => Boolean(viewOf(here).boxed) },
         under("insert.break", [
@@ -237,7 +238,7 @@ export function hangulMenus({ korean, hwpx }: { korean: boolean; hwpx: boolean }
         under("format.image", imageLines(korean), { off: (here) => !here.picture }),
         under("format.borders", [own("page:page-border")]),
         "line",
-        studio("format.clear", "ext:leafen-clear", undefined, { off: (here) => Boolean(here.nothing || viewOf(here).cells), keys: "Mod+\\", own: true }),
+        studio("format.clear", "ext:leafen-clear", undefined, { off: (here) => Boolean(here.nothing || viewOf(here).apart), keys: "Mod+\\", own: true }),
       ],
     },
     {

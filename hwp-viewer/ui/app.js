@@ -20,7 +20,7 @@ import { drawPage } from "./hangulWords.js";
 import { fontsCome, fontsHere, fontsIn } from "./page-fonts.js";
 import { toldLeftOpen } from "./left-open.js";
 import { isHangulName, openShut, shutAgain, tellPassword } from "./shut-file.js";
-import { quietPreview } from "./shut-preview.js";
+import { withPreview } from "./hangulPreview.js";
 import { heldWords, holdBack, pagesToPrint } from "./held-back.js";
 import { keepWhileOpening, keysCome } from "./typed-ahead.js";
 import { openStudio, VERSION } from "./open-studio.js";
@@ -348,6 +348,8 @@ async function edit(leafen, file, bytes, password, unsaved) {
     clearTimeout(soon);
     soon = setTimeout(() => void look(), event.data.edit === true ? 250 : 0);
   });
+  // What the studio wrote to be kept, with the preview it has of itself made of what is in it now: the studio writes back the one it came with.
+  const previewed = (bytes) => withPreview(bytes, () => editor.getPageSvg(0));
   // What the save in progress holds.
   let saving;
   // The bar's Save, and the studio's own (its menu's and Ctrl+S): the file is the page's.
@@ -361,7 +363,7 @@ async function edit(leafen, file, bytes, password, unsaved) {
     tellUnsaved(saving !== undefined && saving !== savedAt);
     try {
       // One its password opened is shut by it again.
-      const written = (format) => (password !== undefined ? shutAgain(editor, format, password) : format === "hwpx" ? editor.exportHwpx() : editor.exportHwp());
+      const written = async (format) => previewed(await (password !== undefined ? shutAgain(editor, format, password) : format === "hwpx" ? editor.exportHwpx() : editor.exportHwp()));
       let out, type = hwpx ? "application/hwp+zip" : "application/x-hwp", asHwpx = false;
       if (hwpx) {
         out = await written("hwpx");
@@ -428,8 +430,7 @@ async function edit(leafen, file, bytes, password, unsaved) {
     } else if (kind === "download" && blob instanceof Blob) {
       const named = String(name ?? ""), hangul = isHangulName(named);
       if (!(await mayGo(hangul))) return;
-      // One shut in the studio's own window says nothing outside of what the password opens either.
-      const made = async () => (hangul ? quietPreview(new Uint8Array(await blob.arrayBuffer())) : blob);
+      const made = async () => (hangul ? previewed(new Uint8Array(await blob.arrayBuffer())) : blob);
       made().then((out) => leafen.downloadFile(out, named, { contentType: blob.type })).catch(() => leafen.notice(say.downloadFailed));
     } else if (kind === "save") {
       void save();

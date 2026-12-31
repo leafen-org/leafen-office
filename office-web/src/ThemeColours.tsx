@@ -45,7 +45,7 @@ export function ThemeColours({ engine, ran, onRefused, onClose }: {
     setColours(Object.fromEntries(slots.map((one, at) => [one, (now?.colours[at] ?? "").replace("#", "").toUpperCase()])));
   }, [engine]);
   useEffect(() => void read(), [read]);
-  const [hex, setHex, given] = useTypedOver(slot ? colours[slot] ?? "" : "", slot);
+  const [hex, setHex, given] = useTypedOver(slot ? colours[slot] ?? "" : "", slot, () => { void put(hex); });
   const chosenLast = useRef(0);
   const put = async (colour: string | null) => {
     if (!slot || !colour || !/^[0-9A-Fa-f]{6}$/u.test(colour)) return;

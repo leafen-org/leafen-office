@@ -14,9 +14,14 @@
 // runs the engine couldn't read, whose text and look it writes as before —
 // where it was, or where a row or column put in or a cut and paste took it —,
 // gets its formatting back (cell-runs.js); and what a sheet's protection allows
-// is as the file had it (sheet-protection.js); and a presentation's comments say when they were written as each program
-// reads it (comment-times.js), and a document's where they end (comment-ends.js), and a document has the styles its text
-// names and the engine doesn't write (built-in-styles.js); and none has the engine's own name (own-names.js). What the
+// is as the file had it (sheet-protection.js), and its number formats named by
+// their number alone named so again (numbered-formats.js); and a presentation's
+// comments say when they were written as each program reads it (comment-times.js) and
+// a document's, its and a workbook's by whose account (comment-writers.js), one whose times were universal keeps them (google-times.js),
+// its tables that named no style name none (unstyled-tables.js) and new ones are
+// made in the style they were (table-styles.js), and a document's where they end
+// (comment-ends.js), with none that is on nothing (loose-comments.js), and a document has the styles its text names and the engine
+// doesn't write (built-in-styles.js); and none has the engine's own name (own-names.js). What the
 // person changed the engine's way stays as the engine wrote it, and what can't be kept is named (`lost`), for
 // the page to ask before saving it (keep-original.js). Parts that point at one
 // another — a document's paragraphs at the styles' names, the styles at the lists'
@@ -29,10 +34,18 @@ import { withOwnLanguage } from "./latin-words.js";
 import { keepCellRuns, openedRuns } from "./cell-runs.js";
 import { commentEnds } from "./comment-ends.js";
 import { commentTimes } from "./comment-times.js";
+import { commentWriters, whoseAsKnown } from "./comment-writers.js";
+import { googleTimes } from "./google-times.js";
+import { keptNumberedFormats } from "./numbered-formats.js";
+import { looseComments, looseGoneNow } from "./loose-comments.js";
 import { inOwnFonts } from "./own-fonts.js";
 import { ownNames } from "./own-names.js";
 import { keepProtections, openedProtections } from "./sheet-protection.js";
+import { keptFirstStyle } from "./table-styles.js";
+import { keptUnstyled, openedUnstyled } from "./unstyled-tables.js";
 import { bytesOf, written, zipped } from "./zip-parts.js";
+
+export { whoseAsKnown };
 
 const decoder = new TextDecoder();
 
@@ -133,16 +146,23 @@ function keepProperties(original, before, now) {
  * spreadsheet's cells formatted in part whose text or look the person
  * changed, each where it is now and where it was in the file opened, `was`),
  * the parts kept, and whether it could judge at all (`judged`: not
- * without the untouched save, nor where it failed).
+ * without the untouched save, nor where it failed). `writers` promises whose
+ * account each comment of the file is of, and `now` has a save say so with
+ * nothing waited for, and have none that is on nothing; `person` is who writes in it, by name and account.
  */
-export function keepParts({ ext, original }) {
+export function keepParts({ ext, original, person }) {
   // `original` is the file's bytes as opened, or the promise of them.
-  let had = null, before = null, runs = null, protections = null;
+  let had = null, before = null, runs = null, protections = null, unstyled = null;
   const opened = (bytes) => zipped(bytes).catch(() => null);
+  const spoken = opened(original);
+  const writers = commentWriters({ ext, original: spoken, person }), times = googleTimes(ext === "docx" ? spoken : null);
   return {
+    writers: writers.of,
+    unsigned: writers.unsigned,
+    now: (bytes) => writers.markedNow(ext === "docx" ? times.keptNow(looseGoneNow(bytes)) : bytes),
     seen(bytes) {
       if (before) return;
-      had = opened(original);
+      had = spoken;
       before = opened(bytes);
     },
     async keep(handed) {
@@ -150,9 +170,13 @@ export function keepParts({ ext, original }) {
       const bytes = ext === "docx" ? await inOwnFonts(handed) : handed;
       try {
         const [original, untouched] = [await had, await before];
-        if (!original || !untouched) return { bytes, lost, kept: [], judged: false };
+        if (!original || !untouched) {
+          const now = await zipped(bytes), parts = await writers.marked(now);
+          if (ext === "docx") for (const put of [looseComments, times.kept]) for (const [name, xml] of await put(now, parts)) parts.set(name, xml);
+          return { bytes: parts.size ? await written(now, parts) : bytes, lost, kept: [...parts.keys()], judged: false };
+        }
         const now = await zipped(bytes);
-        const parts = new Map();
+        const parts = await writers.marked(now);
         for (const name of Object.keys(now.files)) {
           if (!themePart.test(name)) continue;
           const [was, then, is] = await Promise.all([bytesOf(original, name), bytesOf(untouched, name), bytesOf(now, name)]);
@@ -187,16 +211,22 @@ export function keepParts({ ext, original }) {
           protections ??= openedProtections(original, untouched);
           for (const [name, xml] of await keepCellRuns(await runs, now, lost)) parts.set(name, xml);
           for (const [name, xml] of await keepProtections(await protections, now, parts)) parts.set(name, xml);
+          for (const [name, xml] of await keptNumberedFormats(original, now, parts)) parts.set(name, xml);
         }
         if (ext === "docx") {
           for (const [name, xml] of await commentEnds(now)) parts.set(name, xml);
+          for (const [name, xml] of await looseComments(now, parts)) parts.set(name, xml);
+          for (const [name, xml] of await times.kept(now, parts)) parts.set(name, xml);
           for (const [name, xml] of await keptBuiltInStyles(original, untouched, now, parts)) parts.set(name, xml);
           // The language its Latin letters are said to be in, which the engine was handed another of.
           const name = "word/styles.xml", [was, is] = await Promise.all([bytesOf(original, name), parts.get(name) ?? bytesOf(now, name)]);
           const xml = was && is ? withOwnLanguage(decoder.decode(was), typeof is === "string" ? is : decoder.decode(is)) : null;
           if (xml) parts.set(name, xml);
         }
-        if (ext === "pptx") for (const [name, xml] of await commentTimes(now)) parts.set(name, xml);
+        if (ext === "pptx") {
+          unstyled ??= openedUnstyled(original);
+          for (const [name, xml] of [...await commentTimes(now), ...await keptUnstyled(await unstyled, now), ...await keptFirstStyle(original, now)]) parts.set(name, xml);
+        }
         for (const [name, xml] of await ownNames(now, parts)) parts.set(name, xml);
         if (!parts.size) return { bytes, lost, kept: [], judged: true };
         return { bytes: await written(now, parts), lost, kept: [...parts.keys()], judged: true };

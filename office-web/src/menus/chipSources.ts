@@ -4,6 +4,7 @@
 // write to, a file's and a channel's where they open here.
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { serverUrl } from "@leafen/shared-web/serverOrigin";
+import { nameHolds, soNamedFirst } from "@leafen/shared-web/soNamed";
 import type { About } from "../aboutWire.generated";
 import type { FileResource } from "../filesWire.generated";
 import type { Person as PersonRecord, PersonList } from "../peopleWire.generated";
@@ -32,7 +33,8 @@ export async function peopleLike(text: string, signal: AbortSignal): Promise<Chi
   const self = await myself();
   const typed = text.trim().toLowerCase();
   const mine = self && (!typed || `${self.displayName} ${self.emailAddress}`.toLowerCase().split(/\s+/u).some((word) => word.startsWith(typed)));
-  return [...people, ...(mine ? [self] : [])].filter((one) => one.emailAddress).slice(0, most).map(personChip);
+  const found = [...people, ...(mine ? [self] : [])].filter((one) => one.emailAddress);
+  return soNamedFirst(found, text, (one) => [one.displayName, one.emailAddress]).slice(0, most).map(personChip);
 }
 
 /** The person an address is, as the drive finds them, for a chip's look and what is drawn out of it. */
@@ -60,13 +62,12 @@ export async function filesLike(text: string, signal: AbortSignal, count = most)
   });
   const answer = await fetchSignedIn(`/drive/v3/files?${query}`, { signal }).catch(() => null);
   const { files = [] } = answer?.ok ? await officeJson<{ files?: Pick<FileResource, "id" | "name" | "mimeType" | "webViewLink">[] }>(answer) : {};
-  return files.map((file) => ({ kind: "file", id: file.id, name: file.name, mimeType: file.mimeType, url: file.webViewLink ?? serverUrl(`/drive/file/d/${file.id}/view`) }));
+  return soNamedFirst(files, text, (file) => file.name).map((file) => ({ kind: "file", id: file.id, name: file.name, mimeType: file.mimeType, url: file.webViewLink ?? serverUrl(`/drive/file/d/${file.id}/view`) }));
 }
 
 /** The messenger's channels the person is in, those named with what is typed. */
 export async function spacesLike(text: string, signal: AbortSignal): Promise<Chip[]> {
   type Space = { id: string; name: string };
-  const typed = text.trim().toLowerCase();
   const named: Space[] = [];
   // Read to its end, a page at a time: the channel typed may be on any.
   for (let cursor = ""; ; ) {
@@ -74,10 +75,10 @@ export async function spacesLike(text: string, signal: AbortSignal): Promise<Chi
     const answer = await fetchSignedIn("/messenger/api/users.conversations", { method: "POST", signal, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body }).catch(() => null);
     const page = answer?.ok ? ((await answer.json()) as { ok?: boolean; channels?: Space[]; response_metadata?: { next_cursor?: string } }) : {};
     if (!page.ok) break;
-    named.push(...(page.channels ?? []).filter((one) => !typed || one.name.toLowerCase().includes(typed)));
+    named.push(...(page.channels ?? []).filter((one) => nameHolds(one.name, text)));
     if (!(cursor = page.response_metadata?.next_cursor ?? "")) break;
   }
-  return named.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, most)
+  return soNamedFirst(named.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)), text, (one) => one.name).slice(0, most)
     .map((one) => ({ kind: "space", id: one.id, name: one.name, url: serverUrl(`/messenger/archives/${encodeURIComponent(one.id)}`) }));
 }
 

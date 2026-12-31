@@ -14,18 +14,19 @@ import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { writtenWaiting } from "@leafen/shared-web/writtenHere";
 import { uploadFile } from "./api";
 import { editedHere, lockGone, openHere, whereFree } from "./lockName";
-import { sayKeptOnce, sayLeft } from "./leftTold";
+import { sayHereOnce, sayLeft } from "./leftTold";
 import { keepApart, LEFT, sayKeptApart } from "./reopen";
 import { copyIdOf, saveNames, unheardWith } from "./saveNames";
+import type { ToAsk } from "./savesAsked";
 import { renewEvery, type Held } from "./hold";
 import type { EntryAtOnce } from "@leafen/shared-web/writtenAtOnce";
-import { enteredLeft, enteredOver, filesWithCells } from "./enteredCells";
+import { enteredLeft, enteredOver, filesWithCells } from "./enteredKept";
 import { cellsWentIn, keepAtOnce, keepHere as keepLeft, readyToKeep, keepWhileSent, leaveHere, leftHas, leftHere, leftOver, letGoHere, sendLeftSave, withLeft } from "./leftSaves";
 import { filesTypedAhead, typedAheadIn } from "./typedAhead";
 import { notMade } from "./unsentCopies";
 import { watchBecame } from "./untouchedNew";
 import { signedInAs } from "./whose";
-import { host, LockedElsewhere, NewerVersion, NotOpened, openForEditing, Unreached, type Content, type DriveFacts, type Opened } from "./wopi";
+import { host, LockedElsewhere, NewerVersion, NotOpened, openForEditing, Unreached, type Content, type DriveFacts, type Opened, type Unsent } from "./wopi";
 
 type File = ReturnType<typeof host>;
 
@@ -38,6 +39,8 @@ const changeAt = (id: string) => `${DEVICE}changes/${encodeURIComponent(id)}`;
 const channel = "leafen-drive-offline";
 /** How long between two tries to reach the drive again. */
 const tryEvery = 10_000;
+/** How long what is on its way to the disk is waited for (ms), a slow one answering in seconds at times. */
+const landsWithin = 10_000;
 
 /** What the drive's worker answers; null where there is none, and the address is the server's. */
 async function fromWorker(address: string, init?: RequestInit): Promise<Response | null> {
@@ -50,7 +53,7 @@ async function fromWorker(address: string, init?: RequestInit): Promise<Response
 type Here = {
   bytes: Uint8Array; over: string; changed: boolean; blank: boolean; facts: DriveFacts & { name?: string }; locale?: string;
   /** What was changed here goes by, and what else it has in it that the drive may have taken unheard (saveNames.ts). */
-  save: string; unheard: string[];
+  save: string; unheard: string[]; asks?: ToAsk;
 };
 
 /** What this device keeps to open without the server: one person's files, and whose. Nothing at a plain http address, which has no caches. */
@@ -109,11 +112,11 @@ async function keepHere(fileId: string, { bytes, version, locale, unheard }: Con
  */
 async function lastHere(fileId: string, user: string, { alone = false, free = false } = {}): Promise<Here | null> {
   const here = await hereOf(fileId, user);
-  const left = here && (here.changed || alone) && (await leftOver(user, fileId, here.over, here.changed ? here.save : "", free));
+  const left = here && (here.changed || alone) && (await leftOver(user, fileId, here, here.changed ? here.save : "", free));
   if (!here || !left) return here;
-  const { bytes, locale, unheard = [], save } = left, last = { ...here, bytes, locale, unheard, save, changed: true, blank: false };
-  // Kept on the device as it was left, it waits there as what is written here does; else it waits where it is.
-  if (await keepHere(fileId, contentAs(last), user, save)) await letGoHere(user, fileId, save);
+  const { bytes, locale, unheard = [], save, asks = undefined } = left, last = { ...here, bytes, locale, unheard, save, asks, changed: true, blank: false };
+  // Kept on the device as it was left, it waits there as what is written here does; else, or to be asked about first, it waits where it is.
+  if ((!asks || madeHere(fileId)) && (await keepHere(fileId, contentAs(last), user, save))) await letGoHere(user, fileId, save);
   return last;
 }
 
@@ -139,7 +142,7 @@ const notHere = () => Promise.reject(new Unreached());
 
 const contentAs = ({ over, bytes, changed, locale, unheard }: Here): Content => ({ version: over, bytes, changed, locale, unheard });
 /** What this device has of the file, as an editor opens it: over the version it was changed over, with what it may have in the drive already. */
-const contentOf = ({ over, bytes, changed, locale, unheard, save }: Here): Content => ({ version: over, bytes, changed, locale, unheard: unheardWith(unheard, save) });
+const contentOf = ({ over, bytes, changed, locale, unheard, save, asks }: Here): Content => ({ version: over, bytes, changed, locale, unheard: unheardWith(unheard, save), asks });
 
 /** The host's operations on the file as this device has it. */
 function deviceHost(fileId: string, here: Here): File {
@@ -155,8 +158,11 @@ function deviceHost(fileId: string, here: Here): File {
     refresh: untold,
     unlock: untold,
     // The drive had again, it asks whoever has the file then.
+    handOn: () => undefined,
     letGo: async () => host(await openForEditing(fileId)).letGo(),
+    takeHere: async (lock) => host(await openForEditing(fileId)).takeHere(lock),
     save: notHere,
+    savedIn: notHere,
     restoreVersion: notHere,
     saveCopy: notHere,
   };
@@ -183,17 +189,17 @@ const changedOf = (user: string) => changedHere(user).catch((): string[] => []);
 /**
  * Sends the drive what this device has of a file that no editor here has open: what was changed in it here without the
  * drive, and a save a page of it left. What went in a copy, or to the file's owner, is said as the file
- * opens here or on the next screen. One made here goes by itself.
+ * opens here or on the next screen. One made here goes by itself. `gone` where no screen of the file's will ask of it.
  */
-export async function sendLeft(fileId: string): Promise<void> {
+export async function sendLeft(fileId: string, gone = false): Promise<void> {
   if (madeHere(fileId)) return;
   const user = person(), changed = (await changedOf(user)).includes(fileId), here = changed ? await hereOf(fileId, user).catch(() => null) : null;
   const sent = changed ? await sendHere(fileId).catch(() => null) : null;
   if (sent?.how === "copied") sayKeptApart(fileId, sent.copy);
   if (sent?.how === "left") sayLeft(user, "left", sent.name);
   // Asked again and again by a screen that is gone (screenGone.tsx).
-  if (sent?.how === "kept") sayKeptOnce(user, `${fileId}:${here?.save}`, sent.name);
-  await sendLeftSave(fileId);
+  if (sent?.how === "kept") sayHereOnce(user, "kept", `${fileId}:${here?.save}`, sent.name);
+  await sendLeftSave(fileId, gone);
 }
 
 /** Whether this device has something of the file that the drive hasn't: with `cells`, those entered that wait for its next opening too. */
@@ -264,7 +270,7 @@ export async function sendWaiting(user: string, live: () => boolean): Promise<Co
     const sent = await sendHere(fileId).catch(() => FAILED);
     if (sent.how === "copied") apart.push({ name, copy: sent.copy, since: sent.since });
     if (sent.how === "left") sayLeft(user, "left", name);
-    if (sent.how === "kept") sayKeptOnce(user, `${fileId}:${here?.save}`, name);
+    if (sent.how === "kept") sayHereOnce(user, "kept", `${fileId}:${here?.save}`, name);
   }
   return apart;
 }
@@ -283,15 +289,15 @@ export async function sendHere(fileId: string): Promise<Sent> {
         await writtenWaiting(user);
         if (![...await filesWithCells(user), ...await filesTypedAhead(user)].includes(fileId)) return await inDrive(fileId, user), SAVED;
       }
-      const { id, over } = await putMade(fileId, here, user, async (became) => (await cellsWentIn(user, fileId, here.over, became), await typedAheadIn(user, fileId, became)));
+      const { id, over } = await putMade(fileId, here, user, async (became) => (await cellsWentIn(user, fileId, here.over, became, here), await typedAheadIn(user, fileId, became)));
       return over === undefined ? SAVED : sendHere(id);
     });
     return sent ?? FAILED;
   }
-  const here = await lastHere(fileId, user);
+  const last = await lastHere(fileId, user), here = last?.asks ? await hereOf(fileId, user) : last;
   if (!here?.changed) return here ? SAVED : FAILED;
-  // A save its page left later has all of it in it, and goes by itself.
-  if (here.save && (await leftHas(user, fileId, here.save))) return await inDrive(fileId, user), SAVED;
+  // A save its page left later has all of it in it, and goes by itself, but where that waits to be asked about.
+  if (!last?.asks && here.save && (await leftHas(user, fileId, here.save))) return await inDrive(fileId, user), SAVED;
   const send = async (lock: string): Promise<Sent> => {
     const name = here.facts.name ?? fileId;
     // Out of the person's reach, there is no copy beside it.
@@ -302,7 +308,7 @@ export async function sendHere(fileId: string): Promise<Sent> {
         throw error;
       });
       if (copy === null) return { how: "kept", name };
-      if (copy && copy !== LEFT) await cellsWentIn(user, fileId, here.over, copy);
+      if (copy && copy !== LEFT) await cellsWentIn(user, fileId, here.over, copy, here);
       await inDrive(fileId, user);
       return copy === LEFT ? { how: "left", name } : { how: "copied", copy, since };
     };
@@ -313,6 +319,16 @@ export async function sendHere(fileId: string): Promise<Sent> {
     if (!signedInAs(user)) return FAILED;
     if (!opened) return apart("away");
     const file = host(opened);
+    // A later save of the page that kept it got to the drive, its answer never come: this one is in that (leftSaves.ts).
+    const inLater = async () => {
+      const version = here.save ? await file.savedIn(here.save) : null;
+      if (version === null) return false;
+      await enteredOver(user, fileId, here.over, version, here);
+      // What is kept here isn't that version's bytes.
+      await inDrive(fileId, user);
+      return true;
+    };
+    if (await inLater()) return SAVED;
     if (!opened.canWrite) return apart("read", file);
     // Someone edits it now: it waits for them, as two would write over each other.
     if (!(await file.lock(lock))) return FAILED;
@@ -322,11 +338,11 @@ export async function sendHere(fileId: string): Promise<Sent> {
       const { version } = await file.save(lock, here.bytes, {
         from: { version: here.over, bytes: here.bytes, changed: true, unheard: here.unheard }, locale: here.locale, ...(here.save ? { named: () => here.save } : {}),
       });
-      await enteredOver(user, fileId, here.over, version);
+      await enteredOver(user, fileId, here.over, version, here);
       await inDrive(fileId, user, version);
       return SAVED;
     } catch (error) {
-      if (error instanceof NewerVersion) return apart("newer", file);
+      if (error instanceof NewerVersion) return (await inLater()) ? SAVED : apart("newer", file);
       if (error instanceof LockedElsewhere) return FAILED;
       throw error;
     } finally {
@@ -343,18 +359,20 @@ export type Reach = {
    * put than another, and named there, an earlier one was taken for having in it what was kept as the page was left.
    */
   name: () => string;
+  /** The name of the last that was handed over, of the one to come, and in which of its versions the drive has one by a name. */
+  names: Pick<ReturnType<typeof saveNames>, "last" | "toCome"> & Pick<File, "savedIn">;
   /** Writes the file to the drive, or on this device while the drive can't be reached. */
   save: (bytes: Uint8Array, options: { from: Content | null; byItself?: boolean; locale?: string; name?: string }) => Promise<Content>;
   /** Keeps on this device what was changed while no save gets through, until the next is tried (leftSaves.ts): whether it is. */
-  keep: (bytes: Uint8Array, options: { from: Content | null; byItself: boolean; locale?: string; name?: string }) => Promise<boolean>;
+  keep: (bytes: Uint8Array, options: { from: Content | null; byItself: boolean; locale?: string; name?: string; asks: Unsent["asks"] }) => Promise<boolean>;
   /** Keeps it as the page is left, with nothing waited for, and what is kept `beside` it: whether the device took them. */
-  keepAtOnce: (bytes: Uint8Array, options: { from: Content | null; locale?: string; beside?: EntryAtOnce[] }) => boolean;
+  keepAtOnce: (bytes: Uint8Array, options: { from: Content | null; locale?: string; beside?: EntryAtOnce[]; asks: Unsent["asks"] }) => boolean;
   /** Whether the person may no longer change the file, so that what was changed goes to one of their own. */
   apart: () => boolean;
   /** The ID a copy of what was changed over `from` is to have, the same till one is made. */
   copyId: (from: Content | null) => string;
-  /** What was changed is in a copy now: nothing of it waits on this device. */
-  copied: () => Promise<void>;
+  /** What was changed is in a copy now: nothing of it waits on this device, for the file `left` for its copy, or this one, its editor done with it. */
+  copied: (left?: string) => Promise<void>;
   stop: () => void;
 };
 
@@ -373,6 +391,15 @@ export function reachFile({ user, fileId, held, lock, here, away, again, changed
 }): Reach {
   let off = false;
   let kept = false;
+  /** How many copies were made of what is kept here, and whether the editor was done with the file by one. */
+  let copies = 0, done = false;
+  /** What is being kept here, on its way to the disk. */
+  const keeping = new Set<Promise<unknown>>();
+  const during = <T>(work: Promise<T>): Promise<T> => {
+    keeping.add(work);
+    void work.catch(() => undefined).finally(() => keeping.delete(work));
+    return work;
+  };
   let apart = false;
   let stopped = false;
   let trying = false;
@@ -444,14 +471,15 @@ export function reachFile({ user, fileId, held, lock, here, away, again, changed
   }
   return {
     name: names.next,
+    names: { last: names.last, toCome: names.toCome, savedIn: (save) => held.file().savedIn(save) },
     async save(bytes, { from, byItself, locale, name }) {
       if (apart) throw new LockedElsewhere("the person may no longer change the file");
       if (!off) {
         try {
           // Kept on the device until the drive has it (leftSaves.ts), and what was kept without the drive no more.
           const waits = kept || from?.changed;
-          const keep = keepWhileSent(user, async () => (waits ? inDrive(fileId(), user) : undefined));
-          const saved = await held.under((at) => at.save(lock, bytes, { from, byItself, locale, keep, named: () => name ?? names.next() }));
+          const keep = keepWhileSent(user, async () => (waits ? inDrive(fileId(), user) : undefined), from?.bytes);
+          const saved = await held.under((at) => at.save(lock, bytes, { from, byItself, locale, keep, named: () => name ?? names.next() }), true);
           // What waited may be older than what the drive has now, which this device keeps in its place.
           if (waits) await inDrive(fileId(), user);
           void keepNewest(fileId(), saved, user).catch(() => undefined);
@@ -469,20 +497,31 @@ export function reachFile({ user, fileId, held, lock, here, away, again, changed
       if (!mine) throw new Unreached();
       return mine;
     },
-    keep: async (bytes, { from, byItself, locale, name }) => {
-      if (off) return Boolean(await onDevice(bytes, from, locale, name));
-      const mine = await keepLeft(user, fileId(), lock, { bytes, over: from?.version ?? "", byItself, locale, unheard: from?.unheard }, name ?? names.next());
+    keep: (bytes, { from, byItself, locale, name, asks }) => during((async () => {
+      const file = fileId(), before = copies;
+      if (done) return false;
+      if (off && !asks) return Boolean(await onDevice(bytes, from, locale, name));
+      const mine = await keepLeft(user, file, lock, { bytes, over: from?.version ?? "", byItself, locale, unheard: from?.unheard, asks },
+        name ?? names.next(), from?.bytes);
+      // On its way here as the copy with it was made, it is for the file no more.
+      if (copies !== before) await letGoHere(user, file);
       // Handed over after the editor was done with the file, it goes from the next page all the same.
       if (stopped) leaveHere(fileId());
       return mine;
-    },
-    keepAtOnce: (bytes, { from, locale, beside }) =>
-      keepAtOnce(user, fileId(), lock, { bytes, over: from?.version ?? "", byItself: true, locale, unheard: from?.unheard }, names.next(), beside),
+    })()),
+    keepAtOnce: (bytes, { from, locale, beside, asks }) =>
+      !done && keepAtOnce(user, fileId(), lock, { bytes, over: from?.version ?? "", byItself: true, locale, unheard: from?.unheard, asks }, names.next(), beside),
     apart: () => apart,
     copyId: (from) => copyIdOf(names.last(), from?.unheard),
-    async copied() {
-      await letGoHere(user, fileId());
-      if (kept) await inDrive(fileId(), user);
+    async copied(left) {
+      const of = left ?? fileId();
+      copies += 1;
+      done ||= left === undefined;
+      // What lands on the disk after that is let go of is there as the file opens next, and goes from there over the copy
+      // itself, which has the same name (saveNames.ts copyIdOf): what was written last in it was gone.
+      await Promise.race([Promise.allSettled([...keeping]), new Promise((over) => window.setTimeout(over, landsWithin))]);
+      await letGoHere(user, of);
+      if (kept) await inDrive(of, user);
       kept = false;
     },
     stop() {

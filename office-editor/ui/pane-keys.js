@@ -6,12 +6,17 @@
 // written was gone by the first: a slide's notes, an entry not yet in its cell. A Mac has two of them itself, wherever
 // words are written. In a document's text, a shape's and a cell only chosen they are what they are meant for.
 //
+// A sheet's keys for the look do there what the toolbar's buttons do (cell-looks.js). And with a chart, a picture or a shape
+// chosen over the cells, those for the cells behind it are kept from them (over-cells.js).
+//
 // And a Tab took the keys out of the notes, whatever was typed after it going nowhere: it writes a tab there.
 //
 // What else on the page hears its keys does still: only the engine doesn't.
 import { altGr } from "./alt-gr.js";
-import { keysWait, tellNow } from "./keys-held.js";
+import { letterDone, lookOf, takesLook } from "./cell-looks.js";
+import { keysWait, tellKey } from "./keys-held.js";
 import { takenByEngine } from "./late-keys.js";
+import { chosenOver, forCells, overNow } from "./over-cells.js";
 import { inOwnBox } from "./undo-keys.js";
 
 const onMac = /Mac|iP(?:hone|ad|od)/u.test(navigator.platform);
@@ -54,18 +59,27 @@ export function keepFieldKeys(app, canvas, control) {
   if (!writes) return;
   const asked = new WeakSet();
   canvas.parentElement?.addEventListener("keydown", (event) => {
-    const { target } = event;
-    if (!takenByEngine(target) || !mistaken(event) || event.isComposing || asked.has(event) || !control()) return;
+    const { target } = event, look = app === "gridcraft" ? lookOf(event) : null;
+    // Of the cells', where something is over them, or may be since it was told.
+    const cells = app === "gridcraft" && chosenOver() !== null ? forCells(event) : null;
+    if (!takenByEngine(target) || !(look || cells || mistaken(event)) || (event.isComposing && !look) || event.keyCode === 229 || asked.has(event) || !control()) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    void keysWait(control().uiInspect().then((seen) => writes(seen, target), () => false).then((its) => {
-      if (its) return;
-      for (const kind of ["keydown", "keyup"]) {
-        const again = new KeyboardEvent(kind, event);
-        asked.add(again);
-        tellNow(target, again);
+    void keysWait((async () => {
+      if (event.isComposing) await letterDone(target);
+      const { seen, over } = await (cells ? overNow(control()) : control().uiInspect().then((now) => ({ seen: now, over: null }))).catch(() => ({ seen: null, over: null }));
+      // Words being written in a shape have every key but those for a look, which the engine gives none of them.
+      const theirs = over && cells === "cells" && over.writing;
+      if (over && !theirs && !(cells === "look" && over.kind === "chart")) return control().refused?.("", "other");
+      // A chart is let go of, and the cell behind it has the look.
+      if (over && !theirs) {
+        await control().request("ui.object.select", {});
+        if (look) return control().execute(look, {}).catch((error) => control().refused?.(error?.message, "other"));
       }
-    }));
+      if (seen && look && takesLook(seen, target)) return control().execute(look, {}).catch((error) => control().refused?.(error?.message, "other"));
+      if (seen && mistaken(event) && writes(seen, target)) return;
+      tellKey(target, event, asked);
+    })());
   }, true);
 }

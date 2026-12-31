@@ -15,10 +15,12 @@
 // where the engine says that the document hasn't the keys, and doesn't take them.
 //
 // The presentations take every key on their canvas itself, and a sheet but for one thing (formula-over-sheets.js).
+import { onCanvas, saysAnew } from "./box-keeps.js";
 import { piecesOf } from "./marked-letters.js";
 import { keysWait, pastes } from "./keys-held.js";
 import { takenByEngine } from "./late-keys.js";
 import { drawAroundCaret, withNotesDrawn } from "./drawn-notes.js";
+import { writtenBeside } from "./written-beside.js";
 
 /** The keys that do nothing by themselves. */
 export const modifiers = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
@@ -49,15 +51,15 @@ const documents = {
 };
 const documentIn = (language) => Object.keys(documents).find((name) => documents[name].split(" ").includes(language)) ?? "Document";
 
-/** Till the engine reads words again, or doesn't. */
-export async function hasKeys(canvas) {
-  for (let frames = 0; frames < 20 && document.activeElement === canvas; frames += 1) await frame();
+/** Till the engine, asked by its `control`, reads words again, or doesn't. */
+export async function hasKeys(canvas, control) {
+  for (let frames = 0; frames < 20 && onCanvas(canvas); frames += 1) await (saysAnew(() => control.uiInspect()) ?? frame());
 }
 
 /** Till the caret is drawn, and the engine reads words where it is: the drawing its box comes in empties that. */
 async function drawsCaret(control, canvas) {
   if (!(await drawAroundCaret(control))) return;
-  await hasKeys(canvas);
+  await hasKeys(canvas, control);
   await frame();
 }
 
@@ -112,7 +114,7 @@ async function backToDocument(control, canvas, { press, writing }) {
     control.execute("ui.language", {}),
     control.execute("document.selection", {}),
   ]);
-  if (dialogs?.length || dialogRect || ui?.backstage || document.activeElement !== canvas) return {};
+  if (dialogs?.length || dialogRect || ui?.backstage || !onCanvas(canvas)) return {};
   if (focused !== false) {
     await drawsCaret(control, canvas);
     return { reads: true };
@@ -124,7 +126,7 @@ async function backToDocument(control, canvas, { press, writing }) {
     control.request("ui.focus", { label: documentIn(effective) }),
     !inCard && press && caretBeforeCell(control, { x: press.x * scale, y: press.y * scale }, chosen),
   ]);
-  await hasKeys(canvas);
+  await hasKeys(canvas, control);
   return { chosen: inCard ? chosen : null };
 }
 
@@ -141,6 +143,8 @@ export function keysAfterPresses(app, canvas, control) {
   let reads = false;
   // How far down the page the words of a comment being written in its card are.
   let words = null;
+  // What is written beside the document is written on as that is scrolled by its bar: no press to give the keys back after.
+  const goesOn = writtenBeside(canvas, () => seen, (work) => control().inPlace(work));
   canvas.addEventListener("wordcraft:ready", () => queueMicrotask(() => {
     if (!control()) return;
     const { execute, request, uiInspect } = control();
@@ -152,14 +156,15 @@ export function keysAfterPresses(app, canvas, control) {
     };
     control().uiInspect = () => after(coming, async () => (seen = await uiInspect.call(control())));
     control().execute = (command, ...rest) => {
-      const ask = () => execute.call(control(), command, ...rest);
+      let told;
+      const ask = () => (told ??= execute.call(control(), command, ...rest));
       const drawn = withNotesDrawn(engine, command, ask);
-      if (drawn) return keysWait(drawn);
+      if (drawn) return keysWait(drawn, ask);
       return command === "document.selection" && giving ? after(giving, ask) : ask();
     };
   }), { once: true });
   const give = () => {
-    if (giving || !engine || document.activeElement !== canvas) return;
+    if (giving || !engine || !onCanvas(canvas)) return;
     const { press, writing } = pressed;
     pressed = { writing };
     reads = false;
@@ -183,6 +188,7 @@ export function keysAfterPresses(app, canvas, control) {
   window.addEventListener("pointerdown", (event) => {
     const { target, pointerType, button, clientX: x, clientY: y, shiftKey, ctrlKey, altKey, metaKey } = event;
     if (pastes.holds(event)) return;
+    if (goesOn(event, control()?.onBar?.(event))) return void (began = null);
     // Pressed over the words of a comment, on its writer's name, it is written still: what is done with it is under them.
     // The box it is written through stands where they are.
     const { activeElement: box } = document;

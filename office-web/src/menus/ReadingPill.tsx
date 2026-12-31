@@ -9,7 +9,14 @@ import { sentencePlaces } from "@leafen/shared-web/sentencePlaces";
 import { t, type MessageKey } from "../i18n";
 import { ToolMark } from "./icons";
 
-export function ReadingPill({ label, comments = false, onAsk }: { label: MessageKey; /** They may comment on it. */ comments?: boolean; onAsk?: () => void }) {
+export function ReadingPill({ label, comments = false, deck = false, onAsk }: {
+  label: MessageKey;
+  /** They may comment on it. */
+  comments?: boolean;
+  /** The file is a presentation, whose button is of another colour than a workbook's. */
+  deck?: boolean;
+  onAsk?: () => void;
+}) {
   const button = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ start: number; top: number } | null>(null);
@@ -33,7 +40,7 @@ export function ReadingPill({ label, comments = false, onAsk }: { label: Message
         <div ref={card} className="reading-card" role="dialog" aria-label={t(label)} style={{ insetInlineStart: at.start, top: at.top }}
           onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), setAt(null), button.current?.focus())}>
           <p>{sentencePlaces({ view: <b>{t(comments ? "reading.comment" : "reading.view")}</b> }, (at) => t("reading.card", at))}</p>
-          <button type="button" className="reading-ask" autoFocus onClick={() => (setAt(null), onAsk())}>{t("reading.askEdit")}</button>
+          <button type="button" className={deck ? "reading-ask of-deck" : "reading-ask"} autoFocus onClick={() => (setAt(null), onAsk())}>{t("reading.askEdit")}</button>
         </div>
       )}
     </>

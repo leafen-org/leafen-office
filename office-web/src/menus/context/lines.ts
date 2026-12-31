@@ -18,7 +18,7 @@ import { comment as wordComment } from "../word";
 import { outlineChanged } from "../useEditorOutline";
 import { slideMoves } from "../slidesMore";
 import { altTextLine, borderLines, captionLine, imageLines, pinLine as pin, propertiesLine as properties, sortDown, sortUp, splitLine as split } from "../wordObjects";
-import { lettersOf, pressTwice, type Linked, type Place } from "./place";
+import { lettersOf, type Linked, type Place } from "./place";
 
 const [, , , paste, pastePlain] = editLines("").slice(2, 7);
 /** Cut and Copy, and what each kind deletes with, off where nothing is chosen. */
@@ -125,8 +125,7 @@ function ofTab({ sheet, shown, at }: Extract<Place, { in: "tab" }>): Line[] {
   return [
     runs("menu.delete", "home.deleteSheet", { sheet }, { off: alone }),
     runs("context.tabCopy", "sheet.move", { sheet, to: sheet + 1, copy: true }),
-    // The spreadsheet names a sheet where its tab stands, on a double press.
-    { label: "menu.rename", do: () => pressTwice(at) },
+    { label: "menu.rename", do: (doing) => doing.sheetName?.(at) },
     { label: "context.tabColour", sub: [{ label: "context.tabColour", colour: { none: "colour.reset", pick: (colour) => (doing) => doing.run("sheet.tabColor", { sheet, color: colour ? `#${colour}` : "none" }) } }] },
     runs("context.tabHide", "sheet.hide", { sheet }, { off: alone }),
     "line",
@@ -148,12 +147,13 @@ const insertLink: Line = { label: "tool.insertLink", do: (doing) => doing.link()
 /** Puts a heading taken out of the document's outline back in it: its style's level is its own again. */
 const addToOutline: Line = { label: "outline.add", do: async (doing) => (await doing.run("para.outlineLevel", { level: null }), outlineChanged()) };
 
-function ofWords({ chosen, link, suggestions, table, unlisted, contents }: Extract<Place, { in: "words" }>): Line[] {
+function ofWords({ chosen, link, suggestions, spelled, table, unlisted, contents }: Extract<Place, { in: "words" }>): Line[] {
   const clipboard = [...takes(chosen), paste, pastePlain, deletes("text.delete", chosen)];
   // A word spelled wrong offers what it may be, first.
-  const spelling: Line[] = suggestions.length ? [
-    ...suggestions.map((text): Line => ({ label: "menu.item", text, do: (doing) => doing.run("review.applySuggestion", { text }) })),
-    runs("context.dictionary", "review.addToDictionary"), runs("context.ignore", "review.ignoreAll"),
+  const spelling: Line[] = suggestions.length && spelled ? [
+    ...suggestions.map((text): Line => ({ label: "menu.item", text, do: ({ run }) => spelled.to(run, "review.applySuggestion", { text }) })),
+    { label: "context.dictionary", do: ({ run }) => spelled.to(run, "review.addToDictionary") },
+    { label: "context.ignore", do: ({ run }) => spelled.to(run, "review.ignoreAll") },
   ] : [];
   if (table) {
     const { rows, columns } = table;
@@ -237,6 +237,7 @@ export function linesAt(place: Place): Line[] {
     case "onSheet": return sheetObject(place.object);
     case "strip": return ofStrip(place);
     case "shape": return ofShape(place);
+    case "onSlide": return [...takes(false), paste, pastePlain, deletes("edit.delete", false)];
     case "slide": return grouped([...takes(false), paste, pastePlain, deletes("edit.delete", false)], ofSlide, [slides.transitionLine], [slideComment], [under("view.guidesMenu", slides.guides)]);
   }
 }

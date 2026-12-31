@@ -1,7 +1,9 @@
 // A link pressed in an editor shows its small box (linkBox.ts), as the file read does: where it leads, to go there, and
 // to copy its address, to change it and to take it away. The press does what it did in the file besides: the caret goes
 // where it was, the cell or the object is chosen, and the keys stay with the file. The box goes with the next press or
-// key, Escape its alone, and stays by a document's words as the pages move.
+// key, Escape its alone, or with what is written in the file by none it heard — letters that waited for a slow engine —,
+// and stays by a document's words as the pages move. A word of a document that may be spelled wrong
+// has a box of its own the same way (spelled.ts), where it is no link.
 import { useEffect, useRef } from "react";
 import { copyText } from "@leafen/shared-web/copyText";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
@@ -14,6 +16,7 @@ import type { Do } from "../types";
 import { framesPass, holds, type LinkAt, type LinkHere } from "./link";
 import { onlyChooses, sheetLink } from "./sheet";
 import { slideLink } from "./slide";
+import { showSpelled, spelledAt } from "./spelled";
 import { wordLink } from "./word";
 import { dropTip, keepTipsAway } from "./wordTips";
 
@@ -66,14 +69,18 @@ export function usePressedLinks({ control, kind, act }: { control: Control | nul
       // The engine takes the press as it next draws.
       await framesPass(1);
       const link = await readsOf[kind](control, { canvas, x, y }).catch(() => null);
-      if (mine !== turn || !link) return;
-      const box = showLinkBox(document.body, link.at, { ...link, go: link.go && (() => void link.go!()), lines: linesOf(link, (what) => acts.current(what)) },
-        () => (shown?.stop?.(), (shown = null)), link.from);
+      if (mine !== turn) return;
+      const word = !link && kind === "docx" ? await spelledAt(control, { canvas, x, y }).catch(() => null) : null;
+      const here = link ?? word;
+      if (mine !== turn || !here) return;
+      const closed = () => (shown?.stop?.(), (shown = null));
+      const box = !link ? showSpelled(word!, (what) => acts.current(what), closed)
+        : showLinkBox(document.body, link.at, { ...link, go: link.go && (() => void link.go!()), lines: linesOf(link, (what) => acts.current(what)) }, closed, link.from);
       // The keys stay with the file.
       box.box.addEventListener("mousedown", (event) => event.preventDefault());
       box.box.addEventListener("wheel", (event) => turnedUnder(event, canvas), { passive: false });
-      shown = { box, canvas, at: link.at };
-      shown.stop = link.follow?.((at) => box.stand(at));
+      shown = { box, canvas, at: here.at };
+      shown.stop = here.follow?.((at) => box.stand(at));
       if (kind !== "pptx") dropTip(canvas);
     };
     const plain = (event: PointerEvent) => event.button === 0 && event.isPrimary && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -96,6 +103,7 @@ export function usePressedLinks({ control, kind, act }: { control: Control | nul
       close();
       if (mine) (event.preventDefault(), event.stopImmediatePropagation());
     };
+    const written = (event: Event) => event.target instanceof Element && event.target.closest(".office-stage") && close();
     // The tip a sheet shows of a cell that is pointed at doesn't come beside its box: as wide as that, as the cell's width isn't told.
     const over = (event: MouseEvent) => {
       if (kind !== "xlsx" || shown === null || event.target !== shown.canvas || event.buttons) return;
@@ -108,6 +116,7 @@ export function usePressedLinks({ control, kind, act }: { control: Control | nul
     pressed = down;
     window.addEventListener("pointerup", up, true);
     window.addEventListener("keydown", key, true);
+    window.addEventListener("input", written, true);
     window.addEventListener("wheel", moved, { capture: true, passive: true });
     window.addEventListener("resize", moved);
     window.addEventListener("mousemove", over, true);
@@ -117,6 +126,7 @@ export function usePressedLinks({ control, kind, act }: { control: Control | nul
       if (pressed === down) pressed = null;
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("keydown", key, true);
+      window.removeEventListener("input", written, true);
       window.removeEventListener("wheel", moved, true);
       window.removeEventListener("resize", moved);
       window.removeEventListener("mousemove", over, true);

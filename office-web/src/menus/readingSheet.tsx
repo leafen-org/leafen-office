@@ -2,6 +2,8 @@
 // bookRead, light-sheet-tools.js): Sort sheet by the chosen cell's column, on their screen alone; Named
 // ranges, a side panel listing the workbook's names, each going to and choosing its range; Column stats, the
 // editors' side panel (SheetPanels.tsx), its cells read from the sheet as it is drawn.
+import { copyParts } from "@leafen/shared-web/copyParts";
+import { copyText } from "@leafen/shared-web/copyText";
 import { CloseIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "../i18n";
 import { ColumnStats } from "../SheetPanels";
@@ -16,13 +18,20 @@ type BookRead = {
   sort: (c: number, descending: boolean) => boolean;
   go: (ref: string) => boolean;
 };
-type SheetRead = { chosen?: () => { r: number; c: number } | null };
+type SheetRead = { chosen?: () => { r: number; c: number } | null; copied?: () => { text: string; html: string } | null };
 
 const read = () => document.querySelector<HTMLElement & { bookRead?: BookRead; sheetRead?: SheetRead }>(".office-stage > main.light:not([hidden])");
 /** A column's letters, from 0: A, …, Z, AA. */
 export const letters = (c: number): string => (c < 26 ? "" : letters(Math.floor(c / 26) - 1)) + String.fromCharCode(65 + (c % 26));
 /** The column of the cell chosen, or the first. */
 const chosenColumn = () => read()?.sheetRead?.chosen?.()?.c ?? 0;
+
+/** Copies the cells chosen, as the keys do; words picked all over the sheet, by Select all, are copied as words. */
+export function copyRead(): void {
+  const cells = window.getSelection()?.isCollapsed === false ? null : read()?.sheetRead?.copied?.();
+  if (cells) void copyParts({ "text/plain": cells.text, "text/html": cells.html });
+  else void copyText(window.getSelection()?.toString() ?? "");
+}
 
 export type SheetPanel = "names" | "stats";
 

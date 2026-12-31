@@ -1,0 +1,92 @@
+diff --git a/crates/ui-egui/src/panes/inspector.rs b/crates/ui-egui/src/panes/inspector.rs
+index 762ff01..00be3aa 100644
+--- a/crates/ui-egui/src/panes/inspector.rs
++++ b/crates/ui-egui/src/panes/inspector.rs
+@@ -103,6 +103,7 @@ fn told_once(list: &[Value]) -> impl Iterator<Item = &Value> {
+         let main = goes_with(prop).and_then(|main| list.iter().find(|o| o["prop"] == main));
+         let own = |main: &Value| match prop {
+             "boldCs" | "italicCs" | "sizeCs" | "fontCs" | "fontEa" | "langBidi" | "langEa" => !d["value"].is_null() && d["value"] != main["value"],
++            "widthPct" | "heightRule" | "partialMargins" | "description" | "textDirectionSet" => false,
+             _ => d["value"].as_f64().is_some_and(|x| x != 0.0) || d["value"] == true,
+         };
+         main.is_none_or(own)
+@@ -122,6 +123,11 @@ fn goes_with(prop: &str) -> Option<&'static str> {
+         "indentFirstChars" => "indentFirst",
+         "spaceBeforeAuto" => "spaceBefore",
+         "spaceAfterAuto" => "spaceAfter",
++        "widthPct" => "width",
++        "heightRule" => "height",
++        "partialMargins" => "margins",
++        "description" => "caption",
++        "textDirectionSet" => "textDirection",
+         _ => return None,
+     })
+ }
+@@ -240,19 +246,43 @@ fn label_for(prop: &str) -> Option<&'static str> {
+         "style" => "Style",
+         "numbering" => "Numbering",
+         "lang" => "Language",
++        // A table's, a row's and a cell's.
++        "width" => "Width",
++        "height" => "Height",
++        "indent" => "Left indent",
++        "valign" => "Alignment",
++        "margins" | "cellMargins" => "Cell Margins",
++        "fixed" => "Fixed Column Width",
++        "look" => "Table Style Options",
++        "caption" => "Alt Text",
++        "float" => "Text Wrapping",
++        "header" => "Repeat Header Rows",
++        "cantSplit" => "Allow row to break across pages",
++        "noWrap" => "Wrap Text",
++        "bidiVisual" => "Right-to-left",
+         _ => return None,
+     })
+ }
+ 
+ /// "Bold", "Not Italic", "Font: Arial", "Size: 14 pt"…
+ fn describe(prop: &str, v: &Value) -> String {
+-    let label = tl!(label_for(prop).unwrap_or(prop));
++    // A share, a rule, or several measures at once: named without its value.
++    let bare = matches!(
++        prop,
++        "widthPct" | "heightRule" | "margins" | "partialMargins" | "cellMargins" | "caption" | "description" | "textDirectionSet"
++    );
++    let (prop, v) = if bare { (goes_with(prop).unwrap_or(prop), &Value::Null) } else { (prop, v) };
++    let words = camel_words(prop);
++    let label = tl!(label_for(prop).unwrap_or(&words));
+     let pt = |x: f64| crate::i18n::fmt(tl!("{n} pt"), &[("n", &trim_num(x))]);
+     let hex = |c: &Value| -> Option<String> {
+         let a = c.as_array()?;
+         let ch = |i: usize| a.get(i).and_then(Value::as_u64).unwrap_or(0).min(255);
+         Some(format!("#{:02X}{:02X}{:02X}", ch(0), ch(1), ch(2)))
+     };
++    // Kept as what they forbid, told as what they allow.
++    let flipped = v.as_bool().filter(|_| matches!(prop, "cantSplit" | "noWrap")).map(|on| Value::Bool(!on));
++    let v = flipped.as_ref().unwrap_or(v);
+     let value = match (prop, v) {
+         (_, Value::Bool(true)) => return label.to_string(),
+         (_, Value::Bool(false)) => return crate::i18n::fmt(tl!("Not {name}"), &[("name", label)]),
+diff --git a/crates/ui-egui/src/panes/tests.rs b/crates/ui-egui/src/panes/tests.rs
+index e458a7d..4dae551 100644
+--- a/crates/ui-egui/src/panes/tests.rs
++++ b/crates/ui-egui/src/panes/tests.rs
+@@ -1270,7 +1270,18 @@ fn a_formatting_change_is_told_once_in_words() {
+     assert_eq!(told("format.bold", json!({"value": true})), ["Bold"]);
+     assert_eq!(told("format.size", json!({"size": 20})), ["Size: 20 pt"]);
+     assert_eq!(told("para.indents", json!({"left": 36})), ["Left indent: 36 pt"]);
++    let own = |prop: &str, value| super::inspector::describe_props(&[json!({"prop": prop, "value": value})]);
+     let fonts =
+         [json!({"prop": "font", "value": "Arial"}), json!({"prop": "fontCs", "value": "Arial"}), json!({"prop": "fontEa", "value": "Batang"})];
+     assert_eq!(super::describe_format_change(&fonts, None), ["Font: Arial", "East Asian font: Batang"]);
++    // A table's, a row's and a cell's too.
++    assert_eq!(own("width", json!(75.0)), ["Width: 75 pt"]);
++    let share = [json!({"prop": "width", "value": 75.0}), json!({"prop": "widthPct", "value": 0.5})];
++    assert_eq!(super::inspector::describe_props(&share), ["Width: 75 pt"]);
++    assert_eq!(own("cellMargins", json!([0.0, 5.4, 0.0, 5.4])), ["Cell Margins"]);
++    assert_eq!(own("cantSplit", json!(true)), ["Not Allow row to break across pages"]);
++    assert_eq!(
++        super::inspector::describe_props(&[json!({"prop": "height", "value": 20.0}), json!({"prop": "heightRule", "value": "exact"})]),
++        ["Height: 20 pt"]
++    );
+ }

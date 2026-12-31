@@ -4,9 +4,10 @@
 import { useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import { fileNameInLine } from "@leafen/shared-web/fileNames";
-import { CaretDownIcon, CloseIcon } from "@leafen/shared-web/icons";
+import { CloseIcon } from "@leafen/shared-web/icons";
 import { t } from "./i18n";
 import { kindInfo, type HomeKind } from "./kinds";
+import { ListPick } from "./ListPick";
 import { OpenFile } from "./OpenFile";
 import { categoryName } from "./OrganizationTemplates";
 import { mayGive, submitTemplate, type OrganizationGallery } from "./organization";
@@ -75,13 +76,10 @@ export function SubmitTemplate({ kind, language, gallery, onClose, onDone }: {
         {copy && (
           <label className="submit-title">{t("gallery.copyTitle")}<input autoFocus={!only} value={title ?? file?.name ?? ""} onChange={(event) => setTitle(event.target.value)} /></label>
         )}
-        <span className="select submit-category">
-          <select aria-label={t("gallery.category")} value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="" disabled>{t("gallery.category")}</option>
-            {gallery.categories.map((one) => <option key={one.id} value={one.id}>{categoryName(one)}</option>)}
-          </select>
-          <CaretDownIcon size={16} />
-        </span>
+        <ListPick className="select submit-category" aria-label={t("gallery.category")} value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="" disabled>{t("gallery.category")}</option>
+          {gallery.categories.map((one) => <option key={one.id} value={one.id}>{categoryName(one)}</option>)}
+        </ListPick>
         {failed && <p role="alert">{failed}</p>}
         <div className="dialog-buttons">
           <button className="pill" onClick={onClose}>{t("home.cancel")}</button>

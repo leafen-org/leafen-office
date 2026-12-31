@@ -686,7 +686,7 @@
    "ko": "수식",
    "keys": "Ctrl+N,M",
    "reach": [
-    "menu:menu.insert › insert.equation"
+    "menu:menu.insert › caption.equation"
    ]
   },
   "insert:field": {

@@ -3,15 +3,32 @@
 // asks whether to leave, nor after. So what comes before leaving is heard — the pointer going out to the browser's own
 // tabs and buttons, the keys going to its address, the key a shortcut of its begins with — and it is kept then; and
 // where the page itself is what goes, a link of its own pressed or its reload by the keys, it goes once that is kept.
+// A key that reloads a page may be the editor's too: ⌘R aligns a paragraph and fills cells. It is the editor's then, which
+// the browser is kept from (menus/keptFromBrowser.ts), and reloads the page only where nothing on it took it.
 import { holdDraft } from "./drafts";
 import type { ToldByStudio } from "./hangul";
 import { t } from "./i18n";
+import { goesOnce } from "./lockName";
 import { onMac, pressed } from "./menus/keys";
+import { whoseKey } from "./menus/whoseKeys";
+import { playsByF5 } from "./showKeys";
 
 /** How long the drive is waited for as the Leafen app closes the page, or its screen is gone: what it hasn't by then is on this device. */
 const closingMost = 12_000;
 /** The keys a page is loaded again by, which a frame that has the keys tells the page of (HangulEditor.tsx). */
 export const reloadKeys = ["Mod+R", "Mod+Shift+R"];
+const reloads = (event: KeyboardEvent) =>
+  reloadKeys.some((keys) => pressed(keys, event)) || (event.key === "F5" && !event.shiftKey && !event.altKey && !event.metaKey);
+
+/** Whether a press is a shortcut of the editor of the file edited here (menus/editorKeys.ts); null while none is. */
+let editors: ((event: KeyboardEvent) => boolean) | null = null;
+/** Has the page know its editor's shortcuts by `has` while a file is edited. Answers what ends that. */
+export function editsBy(has: (event: KeyboardEvent) => boolean): () => void {
+  editors = has;
+  return () => void (editors = editors === has ? null : editors);
+}
+/** Whether a press is the editor's: not in a window or a field of the page's, where it is the browser's. */
+const isEditors = (event: KeyboardEvent) => playsByF5(event) || (editors?.(event) === true && whoseKey(event) !== "away");
 
 /** A link that takes this page elsewhere as it is pressed: not to another tab, a file, or a place in the page. */
 function goesFrom(event: MouseEvent): HTMLAnchorElement | null {
@@ -34,6 +51,7 @@ export function watchLeave(soon: (how: "out" | "key") => void, kept: () => Promi
   window.addEventListener("click", (event) => {
     const link = through ? null : goesFrom(event);
     const keeping = link && kept();
+    if (link) goesOnce(keeping ?? Promise.resolve());
     if (!link || !keeping) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -43,15 +61,26 @@ export function watchLeave(soon: (how: "out" | "key") => void, kept: () => Promi
       through = false;
     });
   }, at);
-  window.addEventListener("keydown", (event) => {
-    if (event.key === (onMac ? "Meta" : "Control")) return soon("key");
-    if (!(reloadKeys.some((keys) => pressed(keys, event)) || (event.key === "F5" && !event.shiftKey && !event.altKey && !event.metaKey))) return;
+  const reload = (event: KeyboardEvent) => {
     const keeping = kept();
+    goesOnce(keeping ?? Promise.resolve());
     if (!keeping) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     void keeping.catch(() => undefined).then(() => window.location.reload());
+  };
+  let editorsKey: KeyboardEvent | null = null;
+  window.addEventListener("keydown", (event) => {
+    if (event.key === (onMac ? "Meta" : "Control")) return soon("key");
+    if (!reloads(event)) return;
+    if (isEditors(event)) editorsKey = event;
+    else reload(event);
   }, at);
+  // The editor's, pressed where its engine doesn't hear it, and none of the menus took it.
+  window.addEventListener("keydown", (event) => {
+    if (event === editorsKey && !event.defaultPrevented) reload(event);
+    editorsKey = null;
+  }, { signal: stop.signal });
   window.addEventListener("blur", (event) => event.target === window && soon("out"), at);
   document.documentElement.addEventListener("pointerleave", () => soon("out"), { signal: stop.signal });
   return () => stop.abort();

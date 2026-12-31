@@ -70,11 +70,22 @@ export const putsComment = (comment: object): Call[] => [
   ["review.trackingOptions", { balloons: "commentsAndFormatting", comments: true }], ["review.newComment", comment], ["review.trackingOptions", { balloons: "inline" }],
 ];
 
-/** Puts a comment on the words it was written on, by one undo, the caret past it for what is typed next, from now on. */
+/**
+ * Puts a comment on the words it was written on, by one undo, the caret past it for what is typed next, from now on. With
+ * no words chosen it is on the word the caret is in, and the caret stays where it is in that.
+ */
 export async function sendComment(control: Control, on: On, text: string): Promise<void> {
   const one = asOne(control);
-  const put = async () => together(one, [["select.range", await whereNow(control, on)], ...putsComment({ text })]);
-  await pastMark(put(), (answers) => answers[2] as { id: number } | undefined);
+  let stood: Spot | undefined;
+  const put = async () => {
+    const chosen = await whereNow(control, on);
+    if (samePlace(chosen.anchor, chosen.focus)) stood = chosen.focus;
+    return together(one, [["select.range", chosen], ...putsComment({ text })]);
+  };
+  await pastMark(put(), (answers) => {
+    const made = answers[2] as { id: number } | undefined;
+    return made && { ...made, at: stood };
+  });
 }
 
 /** What the word processor's undo list calls a comment put in. */

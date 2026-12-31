@@ -45,12 +45,8 @@ export function typesBeside(page: Rect | null | undefined): boolean {
 /** The commands of the menus, the toolbar and the keys that change how what is chosen on the slide looks, or double it. */
 export const changesChosen = /^format\.(?!state$)|^edit\.duplicate$/u;
 
-let words = "";
-/** What is chosen in the box. The engine says it only while it has the keys: with a menu open over it, it is what it was as the menu was pressed. */
-export function chosenInBox({ inBox }: Boxed): string {
-  if (hasKeys()) words = inBox?.words() ?? "";
-  return words;
-}
+/** What is chosen in the box, with a menu open over it too. */
+export const chosenInBox = ({ inBox }: Boxed): string => inBox?.words() ?? "";
 
 /** How many pictures the keys may take to be the engine's again once a menu has closed. */
 const back = 20;

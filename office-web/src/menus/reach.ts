@@ -5,6 +5,7 @@
 // (command-coverage.json, scripts/command-coverage.mjs) is made from it, and a
 // check that every command is in that table and every place it names is still
 // in the menus walks the same way.
+import { commentsAsked } from "../newComment";
 import { linesOf, type Ask, type Doing, type Here, type Lines, type Menu, type Page, type Tool } from "./types";
 
 /** The places each command is run from: "menu:<label key> › …" or "tool:<label key>". */
@@ -12,21 +13,34 @@ export type Reach = Map<string, Set<string>>;
 
 const base: Here = { picked: false, view: {} };
 
-/** The places the walk stands at: nothing picked, an object picked, in a table, a slide with its layouts, a presentation's theme builder. */
+/** The places the walk stands at: nothing picked, an object picked, in a table, a slide with its layouts, a presentation's theme builder, a table on a slide. */
 export const walkedAt: Here[] = [
   base,
   { ...base, picked: true },
   { ...base, table: true },
   { ...base, picked: true, table: true, layouts: ["Title Slide", "Title and Content", "Blank"] },
   { ...base, view: { master: true, built: { layout: "Blank" } } },
+  { ...base, picked: true, tabled: true },
 ];
+/** What the engine tells there of a table chosen, whose cells a line fills and draws round (slideCells.ts). */
+const tableTold: Record<string, unknown> = {
+  "document.inspect": { selection: { shapes: [1] } },
+  "shape.inspect": { shape: { id: 1, kind: { type: "table", rows: [{ cells: [{ fill: null, borders: [] }] }] } } },
+};
+/** And of a document's headers and footers, which page numbers are put in by (pageNumbers.ts). */
+const headsTold: Record<string, unknown> = {
+  "document.inspect": { sections: [{ props: { headers: {}, footers: {} } }] },
+  "document.layout": { pages: [] },
+  "document.selection": { anchor: { story: "body", path: [0], off: 0 }, focus: { story: "body", path: [0], off: 0 } },
+};
 
 /** What a presentation's Motion side sheet does to what is animated. */
 const animated = ["animation.set", "animation.add", "animation.remove", "animation.move", "animation.timing", "animation.options"];
-const page = new Proxy({} as Page, { get: () => () => undefined });
+const mode: Page["mode"] = { now: () => "editing", set: () => undefined };
+const page = new Proxy({} as Page, { get: (_, name) => (name === "mode" ? mode : () => undefined) });
 
 /** Commands a line runs only to read where the person is (a sheet's insert row below reads the selection) or the workbook's region, or to close what a reading opened: not reached by it. */
-const reads = new Set(["app.region", "document.inspect", "document.selection", "document.paragraph", "cell.get", "list.get", "selection.stats", "developer.control", "layout.section", "fields.selected", "ui.backstage"]);
+const reads = new Set(["app.region", "document.inspect", "document.layout", "document.selection", "document.paragraph", "shape.inspect", "cell.get", "list.get", "selection.stats", "developer.control", "layout.section", "fields.selected", "ui.backstage"]);
 
 /** The values a small window would be given: each field's own, else its first choice, else one. */
 function answered(window: Ask): Record<string, string> {
@@ -40,9 +54,9 @@ export async function reachOf(menus: Menu[], tools: Tool[]): Promise<Reach> {
     if (!reach.has(command)) reach.set(command, new Set());
     reach.get(command)!.add(place);
   };
-  const doing = (place: string, here: Here, finishing: string[] = []): Doing => {
+  const doing = (place: string, here: Here, finishing: string[] = [], told: Record<string, unknown> = here.tabled ? tableTold : {}): Doing => {
     const stand: Doing = {
-      run: (command) => (reads.has(command) || finishing.includes(command) || note(command, place), Promise.resolve(undefined)),
+      run: (command) => (reads.has(command) || finishing.includes(command) || note(command, place), Promise.resolve(told[command])),
       ask: (window) => void Promise.resolve().then(() => window.then(answered(window))).catch(() => undefined),
       keep: (command) => note(command, place),
       made: async (_path, command) => (finishing.includes(command) || note(command, place), null),
@@ -55,8 +69,8 @@ export async function reachOf(menus: Menu[], tools: Tool[]): Promise<Reach> {
       paste: (plain) => note(plain ? "edit.pasteText" : "edit.paste", place),
       copied: (cut) => (note("edit.copy", place), cut && note("edit.cut", place)),
       search: () => undefined,
-      // A line drawn on a slide is made of the points the pointer put (SlideDrawing.tsx), a text box where it was dragged.
-      draw: (drawn) => note(drawn === "textBox" ? "insert.textBox" : "shape.freeform", place),
+      // A line drawn on a slide is made of the points the pointer put (SlideDrawing.tsx), a text box or a shape where it was dragged.
+      draw: (drawn) => note(typeof drawn === "object" ? "shape.insert" : drawn === "textBox" ? "insert.textBox" : "shape.freeform", place),
       // The find and replace window's own commands (FindReplace.tsx), of whichever engine has each.
       // The page's link box (LinkBox.tsx) puts links in by the kind's command: insert.link, or a slide's insert.hyperlink.
       // A sheet's note box (NoteBox.tsx) keeps a note by review.newNote and takes a cleared one away by review.deleteComment.
@@ -92,13 +106,13 @@ export async function reachOf(menus: Menu[], tools: Tool[]): Promise<Reach> {
         // A document's spelling card runs what finds, puts right and passes by a word (spelling.ts); its Page setup and Page orientation what makes its pages so (pageSetup.ts). A presentation's Edit guides window moves, takes away and adds guides (GuidesWindow.tsx); its Page setup and its Header and footer run one each; its Import slides
         // puts another's slides in (ImportSlides.tsx). Word's Font settings stand in for the engine's window of them.
         window: (which) => {
-          const runs = { guides: ["guide.move", "guide.delete", "guide.add"], slideSize: ["design.slideSize"], footer: ["design.headerFooter"], slides: ["slide.reuse", "slide.reuseList"], review: [],
+          const runs = { guides: ["guide.move", "guide.delete", "guide.add"], slideSize: ["design.slideSize"], footer: ["design.headerFooter"], numbers: ["insert.slideNumber", "design.headerFooter"], slides: ["slide.reuse", "slide.reuseList"], review: [],
               font: ["format.fontDialog", "format.font", "format.set", "format.setDefault"],
             spelling: ["review.spelling", "review.applySuggestion", "review.ignoreAll", "review.addToDictionary"],
-            pageSetup: ["layout.pageSetup", "layout.size", "layout.margins"], orientation: ["layout.orientation"] }[which];
+            pageSetup: ["layout.pageSetup", "layout.size", "layout.margins", "design.pageColor"], orientation: ["layout.orientation"] }[which];
           for (const command of runs) note(command, place);
         },
-        engine: (command) => (reads.has(command) || finishing.includes(command) || note(command, place), Promise.resolve(undefined)),
+        engine: (command) => (reads.has(command) || finishing.includes(command) || note(command, place), Promise.resolve(told[command])),
         person: () => Promise.resolve(null),
       },
       page,
@@ -106,11 +120,14 @@ export async function reachOf(menus: Menu[], tools: Tool[]): Promise<Reach> {
     };
     return stand;
   };
-  const done = async (act: ((doing: Doing) => unknown) | undefined, place: string, here = base, finishing?: string[]) => {
+  const done = async (act: ((doing: Doing) => unknown) | undefined, place: string, here = base, finishing?: string[], told?: Record<string, unknown>) => {
     if (!act) return;
-    await Promise.resolve().then(() => act(doing(place, here, finishing))).catch(() => undefined);
+    // A document's comment is written in the card beside the page (EditorMargin.tsx), which puts it in as it is sent.
+    const still = commentsAsked(() => note("review.newComment", place));
+    await Promise.resolve().then(() => act(doing(place, here, finishing, told))).catch(() => undefined);
     // What a small window or a picture runs comes after a turn.
     await new Promise((settle) => setTimeout(settle, 0));
+    still();
   };
   const walk = async (lines: Lines | undefined, path: string) => {
     for (const here of walkedAt) {
@@ -120,13 +137,13 @@ export async function reachOf(menus: Menu[], tools: Tool[]): Promise<Reach> {
         await done(line.do, place, here, line.finishing);
         if (line.grid) await done(line.grid(2, 2), place);
         if (line.colour) {
-          await done(line.colour.pick("#000000"), place); // check-colors: data — any colour, to see what picking one runs
-          await done(line.colour.pick(null), place);
+          await done(line.colour.pick("#000000"), place, here); // check-colors: data — any colour, to see what picking one runs
+          await done(line.colour.pick(null), place, here);
         }
         if (line.symbols) await done(line.symbols.pick(line.symbols.chars[0][1]), place);
         for (const one of line.icons ?? []) await done(one.do, place);
         for (const tile of line.tiles ?? []) await done(tile.do, place);
-        for (const tile of line.drawn?.tiles ?? []) await done(tile.do, tile.layout ? `${place}(${tile.layout})` : place);
+        for (const tile of line.drawn?.tiles ?? []) await done(tile.do, tile.layout ? `${place}(${tile.layout})` : place, base, line.finishing, headsTold);
         if (line.sub) await walk(line.sub, place);
       }
     }

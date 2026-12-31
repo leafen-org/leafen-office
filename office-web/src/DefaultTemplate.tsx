@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { CloseIcon } from "@leafen/shared-web/icons";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { answer } from "./api";
-import { base64Of } from "./base64";
+import { base64Of, pictureBase64 } from "./base64";
 import { entriesOf, partOf } from "./zip";
 import "./default-template.css";
 import { engineBase, readInLight, type EngineControl } from "./engine";
+import { forEngine } from "./packages";
 import { t, type MessageKey } from "./i18n";
 import { putPicture } from "./menus/intoPlaces";
 import type { MyDefaultTemplate, MyDefaultTemplates } from "./defaultTemplatesWire.generated";
@@ -77,7 +78,8 @@ function DefaultTemplate({ mine, control, language, onClose }: { mine: MyDefault
       const root = document.createElement("div");
       root.className = "light";
       slides.current?.replaceChildren(root);
-      const [data] = await Promise.all([base64Of(new Blob([bytes])), readInLight(base, "pptx", bytes, mine.name, language, root, document.createElement("nav"), { beside: true })]);
+      const taken = forEngine(base, "pptx", bytes).then((made) => base64Of(new Blob([(made ?? bytes) as BlobPart])));
+      const [data] = await Promise.all([taken, readInLight(base, "pptx", bytes, mine.name, language, root, document.createElement("nav"), { beside: true })]);
       if (!live) return;
       file.current = { name: mine.name, data };
       for (const slide of root.querySelectorAll<HTMLElement>("[data-slide-index]")) {
@@ -111,7 +113,7 @@ function DefaultTemplate({ mine, control, language, onClose }: { mine: MyDefault
   };
   const putIts = async (address: string) => {
     const picture = await (await fetch(address)).blob();
-    await putPicture(control.execute, run, { data: await base64Of(picture), name: `picture.${picture.type.split("/")[1]?.replace(/\+.*$/u, "") || "png"}` });
+    await putPicture(control.execute, run, { data: await pictureBase64(picture), name: `picture.${picture.type.split("/")[1]?.replace(/\+.*$/u, "") || "png"}` });
   };
   return (
     <aside className="comments default-template" aria-label={t("insert.templates")}>

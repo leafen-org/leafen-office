@@ -267,7 +267,7 @@ function Animated({ at, effect, kinds, called, worded, open, lit, grip, onOpen, 
   );
 }
 
-/** Tells what a box was left with, once: as it is let go of or a key changes it, not at each step of a drag. */
+/** Tells what a box was left with, once: as it is let go of or a key changes it, not at each step of a drag. One that goes with its sheet says it by `useTypedOver`. */
 function useKept(keep: () => void) {
   const box = useRef<HTMLInputElement>(null);
   const kept = useRef(keep);
@@ -283,8 +283,9 @@ function useKept(keep: () => void) {
 
 /** How long it takes, from slow at one end to fast at the other. */
 function Speed({ ms, onKeep }: { ms: number; onKeep: (ms: number) => void }) {
-  const [now, setNow, given] = useTypedOver(ms);
-  const box = useKept(() => now !== ms && (given(), onKeep(now)));
+  const [now, setNow, given] = useTypedOver(ms, undefined, () => { keep(); });
+  const keep = () => now !== ms && (given(), onKeep(now));
+  const box = useKept(keep);
   const said = t("motion.seconds", { n: formatNumber(now / 1000, { maximumFractionDigits: 2 }) });
   return (
     <div className="motion-speed">
@@ -298,12 +299,13 @@ function Speed({ ms, onKeep }: { ms: number; onKeep: (ms: number) => void }) {
 
 /** How long it waits before it starts, typed in seconds. */
 function Delay({ ms, onKeep }: { ms: number; onKeep: (ms: number) => void }) {
-  const [typed, setTyped, given] = useTypedOver(String(ms / 1000));
-  const box = useKept(() => {
+  const [typed, setTyped, given] = useTypedOver(String(ms / 1000), undefined, () => { keep(); });
+  const keep = () => {
     const next = Math.round(Math.max(0, Math.min(600, Number(typed) || 0)) * 1000);
     if (next !== ms) (given(), onKeep(next));
     else setTyped(String(ms / 1000));
-  });
+  };
+  const box = useKept(keep);
   return (
     <label className="part-field motion-delay">
       <span>{t("motion.delay")}</span>

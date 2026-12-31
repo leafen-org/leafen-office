@@ -4,10 +4,12 @@
 // names it is asked by; a sheet goes by its name here, as an Excel file's has no number of its own a person sees.
 // What is made is made of the published bytes alone, here in the reader's browser: nothing more of the file is
 // asked of the drive than the page itself asks.
+import { numberedCells } from "./cellValues";
 import { download, downloadedAs, lastRowEnded } from "./download";
 import { openInEngine } from "./engine";
 import { t } from "./i18n";
 import { lightRegion, ownLocale } from "./menus/sheetLocale";
+import { numberedFormats } from "./numberedFormats";
 import { vendor } from "./read";
 import { Said } from "./refusals";
 import { entriesOf, partOf } from "./zip";
@@ -50,7 +52,7 @@ type Book = { SheetNames: string[]; Sheets: Record<string, Record<string, Cell>>
 type NumberWords = { sayNumbers: (XLSX: Reader, cells: Cell[], formatOf: (cell: Cell) => string, date1904?: boolean, region?: { locale: string; date: string }) => void };
 type Reader = {
   read: (bytes: Uint8Array, options: object) => Book;
-  utils: { sheet_to_csv: (sheet: unknown, options: object) => string };
+  utils: { sheet_to_csv: (sheet: unknown, options: object) => string; encode_cell: (at: { r: number; c: number }) => string };
 };
 type Engine = Awaited<ReturnType<typeof openInEngine>>;
 
@@ -99,7 +101,13 @@ async function valuesOf(base: string, bytes: Uint8Array, sheet: string, between:
   }
   // A number in a format SheetJS can't say it in ("₩#,##0", "dd.mm.yyyy") is written as the page shows it, not bare.
   const words = (await import(/* @vite-ignore */ new URL(`${base}light-number-words.js`, window.location.origin).href)) as NumberWords;
-  const cells = Object.entries(book.Sheets[sheet] ?? {}).filter(([at]) => !at.startsWith("!")).map(([, cell]) => cell);
+  // Those in a format named by a number alone, which SheetJS says as the United States do, as the page shows them.
+  const numbered = new Set<Cell>((await numberedCells(bytes, sheet, await numberedFormats(base))).flatMap(([at, z]) => {
+    const [r, c] = at.split(",").map(Number), cell = book.Sheets[sheet]?.[held.XLSX!.utils.encode_cell({ r, c })];
+    return cell?.t === "n" ? [Object.assign(cell, { z, w: undefined })] : [];
+  }));
+  words.sayNumbers(held.XLSX!, [...numbered], (cell) => (/^general$/iu.test(cell.z!) ? "" : cell.z!), book.Workbook?.WBProps?.date1904, lightRegion());
+  const cells = Object.entries(book.Sheets[sheet] ?? {}).filter(([at, cell]) => !at.startsWith("!") && !numbered.has(cell)).map(([, cell]) => cell);
   // Of a workbook that has a locale of its own, every number as the page shows it, as the editor's download writes a
   // sheet's values and File › Import reads them there (menus/wordsRead.ts): the short date's own formats in the region's.
   const region = ownLocale() ? lightRegion() : undefined;
@@ -120,9 +128,9 @@ async function pagesOf(base: string, bytes: Uint8Array, name: string, sheets: st
 }
 
 /** The published workbook as an OpenDocument spreadsheet, and the line saying what that leaves out. */
-async function openDocumentOf(bytes: Uint8Array): Promise<{ made: Uint8Array; left: string }> {
+async function openDocumentOf(base: string, bytes: Uint8Array): Promise<{ made: Uint8Array; left: string }> {
   const [{ odsOf }, { leftSaid }] = await Promise.all([import("./ods/odsOf"), import("./ods/odsSaid")]);
-  const made = await odsOf(bytes);
+  const made = await odsOf(bytes, await numberedFormats(base));
   if (!made) throw new Said(t("ods.notMade"));
   return { made: made.bytes, left: leftSaid(made.left) };
 }
@@ -132,7 +140,7 @@ export async function giveBook(base: string, bytes: Uint8Array, name: string, { 
   const sheets = await sheetOfBook(bytes, sheet);
   // Values are a sheet's alone: the first's, where the address names none.
   const one = sheet ?? sheets[0] ?? "";
-  const ods = output === "ods" ? await openDocumentOf(bytes) : null;
+  const ods = output === "ods" ? await openDocumentOf(base, bytes) : null;
   const made = output === "xlsx" ? bytes
     : ods ? ods.made
     : output === "pdf" ? await pagesOf(base, bytes, name, sheets, sheet, language)

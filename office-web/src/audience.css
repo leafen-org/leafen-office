@@ -58,7 +58,7 @@
 .head-present-split { position: relative; flex: none; display: inline-flex; }
 .head-present-split > .head-present { height: 40px; border-start-end-radius: 0; border-end-end-radius: 0; }
 .head-present-split > .head-present-more { width: 36px; height: 40px; padding: 0; justify-content: center; border-inline-start: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
-.head-present-menu { position: absolute; top: 44px; inset-inline-end: 0; width: 320px; }
+.menu-lines.head-present-menu { width: 320px; }
 .head-present-menu .menu-label { display: grid; gap: 2px; white-space: normal; }
 .head-present-menu small { color: var(--muted); font-size: 12px; }
 /* Presentation display options (DisplayOptions.tsx), a window: three boxes, the screen the show is on. */

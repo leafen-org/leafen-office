@@ -9,13 +9,18 @@
 // follows once its person writes in another script or sets something in
 // another font. Each is as its
 // maker publishes it, only kept compressed, which the server answers unpacked
-// (ui/vendor, README.md).
+// (ui/vendor, README.md); those of Korean, Japanese and Chinese are kept with
+// their most used letters alone too, which most files are drawn with
+// (common-letters.js).
 //
 // The spreadsheet is handed only the faces that draw the Latin fonts its cells
 // name, each with the names it draws (`sheetNames`): its web build has no face
 // of its own for them, and drew Times New Roman as any other.
 import { bytesOf, zipped } from "./zip-parts.js";
-import { cjk, cjkNames, eastAsian, eastAsianLetter, eastAsianWritten, facesOf, hangul, hasHangul, inSerif, koreanFaces, koreanNames, koreanSans, langsOf, serifNames, two, wants } from "./east-asian.js";
+import { commonFile } from "./common-letters.js";
+import {
+  cjk, cjkNames, commonOf, eastAsian, eastAsianLetter, eastAsianWritten, facesOf, hangul, hasHangul, inSerif, koreanFaces, koreanNames, koreanSans, langsOf, serifNames, two, wants,
+} from "./east-asian.js";
 import { hasWords, lettersIn, lettersOfCells, unescaped, wordsOf } from "./file-letters.js";
 import { fieldsOf, pictured } from "./word-fields.js";
 
@@ -190,6 +195,9 @@ export function cellFaces(fonts, east) {
   return [...found.values()];
 }
 
+/** All the styles of a face of a cell's, regular first: a Latin one's four, or two where it has no italic, and an East Asian one's two. */
+export const stylesOf = (file) => latin.find(({ files }) => files[0] === file)?.files ?? [file, file.replace("-Regular.", "-Bold.")];
+
 /** The fonts a workbook's styles and drawings name. */
 const sheetFonts = (xml) => xml.flatMap(({ name, text }) =>
   [...text.matchAll(name === "xl/styles.xml" ? /<(?:\w+:)?name val="([^"]+)"/gu : /<a:latin typeface="([^"]+)"/gu)].map(([, one]) => unescaped(one)));
@@ -249,12 +257,21 @@ function scriptsOf(text, marks, named, language) {
 const plain = /^[\u0000-\u024F\u0370-\u03FF\u0400-\u045F\u2013-\u2015\u2018-\u201E\u2020-\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]*$/u;
 
 /**
+ * Whether a document says which font its text is in where a run names none: in its defaults, or in its default paragraph
+ * style. Where it doesn't, that is Times New Roman, which the engine says of it too.
+ */
+const defaultFontIn = (xml) => xml.some(({ text }) => [/<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/u, /<w:style [^>]*w:type="paragraph"[^>]*w:default="1"[^>]*>[\s\S]*?<\/w:style>/u,
+  /<w:style [^>]*w:default="1"[^>]*w:type="paragraph"[^>]*>[\s\S]*?<\/w:style>/u].some((part) => /<w:rFonts\b[^>]*w:ascii(?:Theme)?="/u.test(part.exec(text)?.[0] ?? "")));
+
+/**
  * The files of the fonts a file is to be drawn with, opened by someone whose screen is in `language`; and with
  * `letters`, those of its text, `languages`, the codes of those whose fonts it names and those it marks, and `serif`,
- * what inSerif says of it, for what is written in it after (font-files.js); `named` are the fonts it names.
+ * what inSerif says of it, for what is written in it after (font-files.js); `named` are the fonts it names, and
+ * `common` those of the files that are read with their most used letters alone, which are all it has.
  */
 export async function fontsRead(kind, bytes, language = "") {
   if (!parts[kind]) return { files: [], letters: "", languages: [] };
+  let known = true;
   let serif = { hangul: { serif: false, both: false }, cjk: { serif: false, both: false } }, named = [], words = { runs: "", all: "" }, marks = [], fields = [];
   try {
     const zip = await zipped(bytes);
@@ -276,6 +293,7 @@ export async function fontsRead(kind, bytes, language = "") {
         for (const [, lang] of element.matchAll(/(?:w:val|w:eastAsia|w:bidi|\blang|altLang)="([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)"/gu)) marks.push(lang);
       }
     }
+    if (kind === "docx" && !defaultFontIn(xml)) named.push("Times New Roman");
     const said = read.filter(({ name }) => hasWords(kind, name)).map(({ text }) => wordsOf(text));
     if (!said.length) throw new Error("no part with words");
     words = { runs: said.map(({ runs }) => runs).join("\n"), all: lettersIn(said.map(({ all }) => all).join("\n")) };
@@ -284,6 +302,7 @@ export async function fontsRead(kind, bytes, language = "") {
   } catch {
     // What can't be read here the engine says so of itself; what it reads all the same is most often Korean, as Leafen's files are.
     if (kind !== "xlsx") words.all = "가";
+    known = false;
   }
   if (kind === "xlsx") return { files: [], letters: "", languages: [] };
   marks = [...new Set(marks)];
@@ -292,7 +311,15 @@ export async function fontsRead(kind, bytes, language = "") {
   ])];
   const codes = { ja: "ja", hant: "zh-Hant", hans: "zh-Hans" };
   const owners = cjkNames.filter(({ names }) => named.some((name) => names.test(name))).map(({ lang }) => codes[lang]);
-  return { files: [...files, ...windowFaces(kind, files)], letters: words.all, languages: [...owners, ...marks], serif, named: [...new Set(named)] };
+  return {
+    files: [...files, ...windowFaces(kind, files)], letters: words.all, languages: [...owners, ...marks], serif, named: [...new Set(named)],
+    common: known ? commonOf(files, words.all) : [],
+  };
+}
+/** The letters of a file's text. */
+export async function lettersOf(kind, bytes) {
+  const zip = await zipped(bytes), names = Object.keys(zip.files).filter((name) => hasWords(kind, name)), decoder = new TextDecoder();
+  return lettersIn((await Promise.all(names.map(async (name) => wordsOf(decoder.decode(await bytesOf(zip, name))).all))).join("\n"));
 }
 /**
  * The files of the faces of the scripts a field's words are in (field-fonts.js), none for Latin letters alone: those of
@@ -315,8 +342,13 @@ export function familyOf(file) {
 /** The faces joined for a Word file's fields: `read`, its parts. */
 const joinedOf = (read) => read.filter(({ text }) => /<w:fld(?:Char|Simple)\b/u.test(text))
   .flatMap(({ text }) => fieldsOf(text).flatMap(({ code, words }) => joinedFiles(`${words}${pictured(code)}`)));
-/** Those of them that are files as they are: a page that draws text letter by letter wants none joined. */
-export const fontsFor = async (kind, bytes, language) => (await fontsRead(kind, bytes, language)).files.filter((file) => !file.startsWith(joined));
+/** Those of them that are files as they are, for a page that draws text letter by letter, which wants none joined: as an editor reads them. */
+export async function fontsFor(kind, bytes, language) {
+  const { files, common = [] } = await fontsRead(kind, bytes, language);
+  return files.filter((file) => !file.startsWith(joined)).map((file) => (common.includes(file) ? commonFile(file) : file));
+}
+/** A face's files (facesNamed) as they are read for a file: where it is handed (`files`, fontsFor) one with the most used letters alone, that first. */
+export const filesRead = (face, files) => face.flatMap((file) => (files.includes(commonFile(file)) ? [commonFile(file), file] : [file]));
 
 /** The plain faces a person writes in whose languages these are, by their codes, where one is Korean, Japanese or Chinese: the first's. */
 export const facesWrittenIn = (codes) => langsOf(codes).slice(0, 1).flatMap((lang) => (lang === "ko" ? hangul.sans : cjk[lang]));
@@ -394,6 +426,11 @@ export function scriptFaces(text, names, files) {
 /** Files of Regular and Bold faces, a kind's first and the plain kind's after it, as faces each drawn by the first of its files that comes. */
 const pairsOf = (files) => [400, 700].map((weight) => ({ weight, style: "normal", files: files.filter((file) => /-Bold\./u.test(file) === (weight === 700)) }));
 
-/** The fonts read ahead of a file, where files are chosen: what most in a language need. */
-export const fontsAhead = (language) =>
-  [...(languageFaces.find(([test]) => test.test(language))?.[1] ?? []), ...twinsOf(["Calibri", "Arial", "Times New Roman"])];
+/**
+ * The fonts read ahead of a file, where files are chosen: what most in a language need, those kept with its most used
+ * letters alone so; and with `rest`, the whole ones of these, for the files with others.
+ */
+export function fontsAhead(language, rest = false) {
+  const own = languageFaces.find(([test]) => test.test(language))?.[1] ?? [], common = commonOf(own, "");
+  return rest ? common : [...own.map((file) => (common.includes(file) ? commonFile(file) : file)), ...twinsOf(["Calibri", "Arial", "Times New Roman"])];
+}

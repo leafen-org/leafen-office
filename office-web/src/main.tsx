@@ -4,9 +4,11 @@ import { watchServiceAppFiles } from "@leafen/shared-web/appFiles";
 import "@leafen/shared-web/tabKeyNamed";
 import "@leafen/shared-web/searchWordsKept";
 import "@leafen/shared-web/typingKept";
+import "@leafen/shared-web/fingerTaps";
 import { sayNewBuild } from "@leafen/shared-web/newBuildCard";
 import { sayWhoseSignIn } from "@leafen/shared-web/signedInByLink";
 import { ScreenFault } from "@leafen/shared-web/reportIssue";
+import { afterBoxFault } from "@leafen/shared-web/boxFault";
 import { copyTextWith } from "@leafen/shared-web/copyText";
 import { loadPublishedAddress } from "@leafen/shared-web/serverOrigin";
 import { loadSession, signInsRead } from "@leafen/shared-web/authSessionStore";
@@ -33,7 +35,7 @@ import "./motion.css";
 import { App, signInAnew } from "./App";
 import { showAppearance } from "./appearance";
 import { t } from "./i18n";
-import { watchKeys } from "./keysBack";
+import { keysAfterFault, watchKeys } from "./keysBack";
 import { giveReadingKeys } from "./readingKeys";
 import { watchLeaving } from "./motion";
 import { loadAgain, WrittenSaid } from "./screenGone";
@@ -53,6 +55,8 @@ watchOverflowTitles();
 answersTabRests();
 // The keys go back to the document, or to the button pressed, once what was over the page goes (keysBack.ts).
 watchKeys();
+// And where a box couldn't be drawn.
+afterBoxFault(keysAfterFault);
 // Those that scroll go to a file read, whether or not it was pressed (readingKeys.ts).
 giveReadingKeys();
 

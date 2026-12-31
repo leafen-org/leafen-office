@@ -69,17 +69,18 @@ export function watchWhole(control: EngineControl, stage: () => HTMLElement | nu
 }
 
 /**
- * Starts a slideshow over the screen (`stage`, full screen): the show once the full screen is in, or refused. Begun
+ * Starts a slideshow over the screen (`stage`, full screen), or with `inWindow` over the page's window alone, as one
+ * whose full screen is refused is (show-bar.css): the show once the full screen is in, or refused. Begun
  * while the screen was still going full, the show had a Mac's WebKit never get there and leave the page out of its
  * window (the Leafen app's window lost its page). Till it is seen the stage is black, as the show's own ground is: shown
  * whole, the engine had its title bar and ribbon there meanwhile, and its own bar over the show's first moment.
  */
-export function showWhole(stage: HTMLElement | null, start: () => void): void {
+export function showWhole(stage: HTMLElement | null, start: () => void, inWindow = false): void {
   if (stage) {
     stage.dataset.show = "coming";
     window.setTimeout(() => stage.dataset.show === "coming" && delete stage.dataset.show, longest);
   }
-  const full = stage?.requestFullscreen?.();
+  const full = inWindow ? undefined : stage?.requestFullscreen?.();
   if (full) void full.then(start, start);
   else start();
 }

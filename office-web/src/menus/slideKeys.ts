@@ -7,6 +7,7 @@ import { imeComposing } from "@leafen/shared-web/fieldKeyBoundary";
 import { frame } from "@leafen/shared-web/seenWithin";
 import type { EngineControl } from "../engine";
 import { keysWait, tellPaste } from "../held";
+import { enterPlace } from "./intoPlaces";
 import type { Chosen } from "./types";
 
 /** The keys that turn to another slide with nothing chosen on the one shown. */
@@ -37,7 +38,7 @@ export function guardSlides(now: (anew: boolean) => Promise<Chosen | null>, inBo
   let held: KeyboardEvent[] = [];
   const given = new WeakSet<Event>();
   // A slide is taken away only by an answer to the key itself: something may have come on the slide without a key or a press, a picture let fall there.
-  const asks = (key: string) => (deletes.has(key) && (!state || state === "slides")) || (key === "Enter" && !state && paged);
+  const asks = (key: string) => (deletes.has(key) && (!state || state === "slides")) || (key === "Enter" && (enterPlace.maybe ? !state || state === "some" : !state && paged));
   const give = async (event: KeyboardEvent, to: State | null) => {
     // The engine hears keys by its canvas, whichever of the two has the keyboard, and words only through its field.
     const canvas = document.querySelector(".office-stage canvas:not([hidden])");
@@ -47,7 +48,9 @@ export function guardSlides(now: (anew: boolean) => Promise<Chosen | null>, inBo
       // The box has it a picture later than it would a key: by the second answer after it.
       for (const [method, params] of [["ui.ime", { commit: event.key }], ["ui.inspect"], ["ui.inspect"]] as const) await control.request(method, params).catch(() => undefined);
     } else for (const type of ["keydown", "keyup"]) {
-      const again = new KeyboardEvent(type, event);
+      // Of a slide in the list the engine knows Delete alone, and a Mac's keyboard has Backspace in its place.
+      const as = to === "slides" && event.key === "Backspace" ? { key: "Delete", code: "Delete", keyCode: 46, bubbles: true, cancelable: true } : event;
+      const again = new KeyboardEvent(type, as);
       given.add(again);
       tellPaste(canvas, again);
     }
@@ -57,14 +60,21 @@ export function guardSlides(now: (anew: boolean) => Promise<Chosen | null>, inBo
     if (releasing) return;
     releasing = true;
     for (let event = held[0]; event; event = held[0]) {
-      const takes = deletes.has(event.key) || event.key === "Enter";
+      const enter = event.key === "Enter", takes = enter || deletes.has(event.key);
       const asked = asks(event.key) || (takes && !state);
       const chosen = asked ? await now(true) : null;
       if (held[0] !== event) continue;
       // Where the engine doesn't say, its field has the keys only for a box or for what is chosen.
       const to = chosen ? stateOf(chosen) : !asked ? state : event.target instanceof HTMLInputElement ? null : "none";
       held.shift();
+      // A slide goes by the key alone. By one with ⌘, Ctrl, ⌥ or ⇧ the engine takes none, and one that takes a word away came
+      // back here each time it was given, without an end: the package makes it anew, words or none (its korean-words.js).
+      if (to === "slides" && deletes.has(event.key) && (!plain(event) || event.altKey || event.shiftKey)) continue;
+      // Of an empty place for a picture, the ways to choose one: with the caret in it too, as the engine has it at a press.
+      if (enter && (to === "some" || to === "words") && enterPlace.maybe && plain(event) && !event.shiftKey && !event.altKey && await enterPlace.open()) continue;
       if (!takes || to !== "none") await give(event, to);
+      // Into a shape's words, where the letters typed after it go.
+      if (enter && to === "some" && held.length) await now(true);
     }
     releasing = false;
   };

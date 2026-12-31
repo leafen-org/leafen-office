@@ -1,15 +1,16 @@
 // The chart editor, a side sheet for the chart chosen in a spreadsheet: Setup has its kind, how its series stand on
-// each other, the cells it is drawn from, its labels and its series; Customize its titles, its series' colours, its
-// legend and its lines, a part opened at a time. Each choice is put in the chart as it is made, one step of the undo
-// list. It follows the chart chosen, and closes as none is.
+// each other, the cells it is drawn from, its labels and its series; Customize its titles, its series' colours and
+// their values written on them, its legend and its lines, a part opened at a time. Each choice is put in the chart as it is made, one step of the undo
+// list. It follows the chart chosen, and closes as none is. Opened by a double press on the chart, it is at what was pressed.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { fieldEnter, fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import { CaretDownIcon, CaretRightIcon, CloseIcon } from "@leafen/shared-web/icons";
 import { useTypedOver } from "@leafen/shared-web/typedOver";
 import { t, type MessageKey } from "./i18n";
 import { ChartMark } from "./menus/chartMarks";
+import type { ChartPart } from "./menus/chartPressed/part";
 import { ToolMark } from "./menus/icons";
-import { chartHere, chartKinds, kindOfChart, namesOf, onAxes, plain, rangeOfChart, stacking, type ChartKind, type ChartTold } from "./menus/sheetCharts";
+import { chartHere, chartKinds, coloursOf, kindOfChart, namesOf, onAxes, plain, rangeOfChart, stacking, type ChartKind, type ChartTold } from "./menus/sheetCharts";
 import type { Control } from "./engineCalls";
 import { Choice, ColourField, Opens, PanelHead, PartTabs, RangeField } from "./PanelParts";
 import { saidOf } from "./refusals";
@@ -19,16 +20,20 @@ import "./chart-editor.css";
 type Engine = (command: string, params?: object) => Promise<unknown>;
 type Seen = { chart: ChartTold; sheet: string; names: string[] };
 
-export function ChartEditor({ control, engine, one, seen, ran, onClose }: {
+export function ChartEditor({ control, engine, one, seen, pressed, ran, onClose }: {
   /** The editor's own engine: which chart is chosen in it. */
   control: Control & { uiInspect?: () => Promise<unknown> };
   engine: Engine;
   /** The engine for one thing done, undone at once (oneUndo.ts). */
   one: () => Engine;
-  seen?: unknown; ran: () => void; onClose: () => void;
+  seen?: unknown;
+  /** The part of the chart pressed twice, which is opened, and how many times that was done. */
+  pressed: { part: ChartPart | null; n: number };
+  ran: () => void; onClose: () => void;
 }) {
   const [now, setNow] = useState<Seen | null>(null);
   const [tab, setTab] = useState<"setup" | "customize">("setup");
+  useEffect(() => void (pressed.part && setTab("customize")), [pressed]);
   const [failed, setFailed] = useState("");
   const line = useRef<Promise<unknown>>(Promise.resolve());
   const closing = useRef(onClose);
@@ -60,7 +65,7 @@ export function ChartEditor({ control, engine, one, seen, ran, onClose }: {
       <PanelHead icon={<ToolMark name="chart" />} title={t("chart.editor")} onClose={onClose} />
       <PartTabs label={t("chart.editor")} now={tab} tabs={[["setup", t("chart.setup")], ["customize", t("chart.customize")]]} onChoose={setTab} />
       {failed && <p className="compare-failed" role="alert">{failed}</p>}
-      {now && (tab === "setup" ? <Setup {...now} put={put} chosen={chosen} /> : <Customize {...now} put={put} />)}
+      {now && (tab === "setup" ? <Setup {...now} put={put} chosen={chosen} /> : <Customize key={pressed.n} {...now} put={put} at={pressed.part} />)}
     </aside>
   );
 }
@@ -78,6 +83,7 @@ function Setup({ chart, sheet, names, put, chosen }: Part & { chosen: () => Prom
   const { parts } = chart;
   const labels = parts?.categories ? plain(parts.categories, sheet) : "";
   const across = onAxes(kind);
+  const colours = coloursOf(chart);
   return (
     <>
       <div className="part-field">
@@ -106,14 +112,14 @@ function Setup({ chart, sheet, names, put, chosen }: Part & { chosen: () => Prom
       )}
       {parts && (
         <>
-          <RangeField label={t("chart.data")} value={rangeOfChart(chart, sheet)} chosen={chosen} onKeep={(range) => range && put(["chart.selectData", { range, byRows: parts.byRows }])} />
-          <RangeField label={t(across ? "chart.xAxis" : "chart.labels")} value={labels} chosen={chosen} onKeep={(categories) => put(["chart.selectData", { categories }])} />
+          <RangeField goesKept label={t("chart.data")} value={rangeOfChart(chart, sheet)} chosen={chosen} onKeep={(range) => range && put(["chart.selectData", { range, byRows: parts.byRows }])} />
+          <RangeField goesKept label={t(across ? "chart.xAxis" : "chart.labels")} value={labels} chosen={chosen} onKeep={(categories) => put(["chart.selectData", { categories }])} />
           <div className="part-field">
             <span>{t(across ? "chart.series" : "chart.values")}</span>
             <ul className="chart-series">
               {names.map((name, at) => (
                 <li key={at}>
-                  <i style={{ background: parts.series[at]?.color ?? undefined }} /><span>{name}</span>
+                  <i style={{ background: colours[at] ?? undefined }} /><span>{name}</span>
                   <button type="button" className="round small" disabled={names.length < 2} aria-label={t("chart.removeSeries", { name })} title={t("chart.removeSeries", { name })}
                     onClick={() => put(["chart.selectData", { removeSeries: [at] }])}><CloseIcon size={16} /></button>
                 </li>
@@ -127,13 +133,14 @@ function Setup({ chart, sheet, names, put, chosen }: Part & { chosen: () => Prom
   );
 }
 
-function Customize({ chart, names, put }: Part) {
+function Customize({ chart, names, put, at }: Part & { at: ChartPart | null }) {
   const kind = kindOfChart(chart);
   const { parts } = chart;
-  const [open, setOpen] = useState<string | null>(null);
-  const [titled, setTitled] = useState<"title" | "xTitle" | "yTitle">("title");
-  const [picked, setPicked] = useState(0);
+  const [open, setOpen] = useState<string | null>(at?.fold ?? null);
+  const [titled, setTitled] = useState<"title" | "xTitle" | "yTitle">(at?.titled ?? "title");
+  const [picked, setPicked] = useState(at?.series ?? 0);
   const series = Math.min(picked, Math.max(0, names.length - 1));
+  const own = parts?.series[series]?.color;
   const across = onAxes(kind);
   const title = across ? titled : "title";
   const words: Record<typeof titled, string> = { title: chart.title ?? "", xTitle: parts?.xTitle ?? "", yTitle: parts?.yTitle ?? "" };
@@ -142,9 +149,8 @@ function Customize({ chart, names, put }: Part) {
   const trended = ["column", "bar", "line", "area", "scatter", "bubble"].includes(kind.type) && !["stacked", "stacked100"].includes(kind.subtype ?? "");
   const holes = [...new Set([25, 50, 75, parts?.holeSize ?? 75])].sort((one, other) => one - other);
   const folds: [string, MessageKey, ReactNode][] = [
-    ["style", "chart.style", (parts || tabled) && (
+    ["style", "chart.style", (tabled || (parts && kind.key === "doughnut")) && (
       <>
-        {parts && check("chart.dataLabels", parts.dataLabels, (dataLabels) => put(["chart.set", { dataLabels }]))}
         {tabled && check("chart.dataTable", Boolean(chart.dataTable), (dataTable) => put(["chart.set", { dataTable }]))}
         {parts && kind.key === "doughnut" && (
           <Choice label={t("chart.hole")} value={String(parts.holeSize)} choices={holes.map((size): [string, string] => [String(size), `${size}%`])}
@@ -160,9 +166,13 @@ function Customize({ chart, names, put }: Part) {
     )],
     ["series", "chart.series", parts && names.length > 0 && (
       <>
-        <Choice hidden label={t("chart.whichSeries")} value={String(series)} choices={names.map((name, at): [string, string] => [String(at), name])} onChoose={(at) => setPicked(Number(at))} />
+        <div className="chart-which"><i style={{ background: coloursOf(chart)[series] ?? undefined }} />
+          <Choice hidden label={t("chart.whichSeries")} value={String(series)} choices={names.map((name, at): [string, string] => [String(at), name])} onChoose={(at) => setPicked(Number(at))} /></div>
         <div className="part-field part-row"><span>{t("chart.seriesColour")}</span>
-          <ColourField label={t("chart.seriesColour")} none="colour.reset" colour={parts.series[series]?.color?.slice(1) ?? null} onPick={(colour) => put(["chart.formatSelection", { series, ...(colour ? { color: `#${colour}` } : {}) }])} /></div>
+          <ColourField label={t("chart.seriesColour")} none="colour.reset" colour={own?.slice(1) ?? null} face={own ? undefined : <><i data-none="" /><span>{t("colour.automatic")}</span></>}
+            onPick={(colour) => put(["chart.formatSelection", { series, ...(colour ? { color: `#${colour}` } : {}) }])} /></div>
+        {/* The engine writes the values of all the series, or of none. */}
+        {check("chart.dataLabels", parts.dataLabels, (dataLabels) => put(["chart.set", { dataLabels }]))}
         {trended && check("chart.trendline", Boolean(parts.series[series]?.trendlines), (on) => put(["chart.addElement", { element: "trendline", series, on }]))}
       </>
     )],
@@ -183,9 +193,9 @@ function Customize({ chart, names, put }: Part) {
   );
 }
 
-/** Words kept as Enter is pressed or the box is left. */
+/** Words kept as Enter is pressed or the box is left, or goes with its sheet: Escape closes it. */
 function Words({ label, value, onKeep }: { label: string; value: string; onKeep: (said: string) => void }) {
-  const [typed, setTyped, given] = useTypedOver(value);
+  const [typed, setTyped, given] = useTypedOver(value, undefined, () => { keep(); });
   const keep = () => typed !== value && (given(), onKeep(typed));
   return (
     <label className="part-field"><span>{label}</span>

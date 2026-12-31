@@ -58,10 +58,13 @@ body.asking > :not(.lightShut) { display: none; }
 [dir="rtl"] .step svg { transform: scaleX(-1); }
 .step + .step { margin-inline: -8px auto; }
 /* The word processor's fonts beside them (font-list.js). */
-.step + .fontList { margin-inline: -4px auto; }
-.step:has(+ .fontList:not([hidden])) { margin-inline-end: 0; }
-.fontList { flex: 0 1 160px; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
-.fontList[hidden] { display: none; }
+.fontPick { position: relative; display: flex; flex: 0 1 160px; min-width: 0; margin-inline: -4px auto; }
+.fontPick:has(> [hidden]) { display: none; }
+.step:has(+ .fontPick > select:not([hidden])) { margin-inline-end: 0; }
+/* The browser's own list, with one mark in the place of its arrow, which is another in each. */
+.fontList { flex: 1; min-width: 0; height: 28px; padding-block: 0; padding-inline: 8px 24px; border: 1px solid var(--line); border-radius: 6px; appearance: none;
+  background: var(--panel); color: var(--ink); font: inherit; }
+.fontPick > svg { position: absolute; inset-block: 0; inset-inline-end: 8px; width: 12px; height: 12px; margin-block: auto; fill: none; stroke: var(--muted); stroke-width: 1.5; pointer-events: none; }
 .bar:has(.step:not([hidden]))::after { content: ""; flex: 0 1 60px; margin-inline-start: auto; }
 .edit { flex: none; white-space: nowrap; font: inherit; font-size: 13px; color: #fff; background: #2383e2; border: 0; border-radius: 4px; padding: 4px 12px; cursor: pointer; }
 /* What shows under the bar: the light view, then the engine's stage. */

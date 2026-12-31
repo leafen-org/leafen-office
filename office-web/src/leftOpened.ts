@@ -6,7 +6,7 @@
 import { frameOutOfSight } from "@leafen/shared-web/outOfSight";
 import { sendsFirstHere } from "@leafen/shared-web/sendsFirstHere";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
-import { filesWithCells } from "./enteredCells";
+import { filesWithCells } from "./enteredKept";
 import { editorAddress, homeOf } from "./kinds";
 import { filesTypedAhead } from "./typedAhead";
 

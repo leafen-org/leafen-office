@@ -46,20 +46,22 @@ export function keepingComments(control: Control, under: Room): Control {
   const clearNotes = async ({ range }: { range?: string }) => {
     const book = (await control.execute("document.inspect")) as Book;
     const chosen = range ?? book.selection ?? "A1";
-    // With one cell chosen the engine looks through the whole sheet; what the person has chosen is chosen again in the same frame.
-    const [, found] = await under.whole([
-      ["selection.set", { range: "XFD1048576" }], ["edit.goToSpecial", { kind: "comments" }], ["selection.set", { range: book.selection, active: book.activeCell }],
+    // With one cell chosen the engine looks through the whole sheet, but no further than the cells in use, and with more in
+    // those alone; what the person has chosen is chosen again in the same frame.
+    const look: Call = ["edit.goToSpecial", { kind: "comments" }];
+    const [, inUse, , inChosen] = await under.whole([
+      ["selection.set", { range: "XFD1048576" }], look, ["selection.set", { range: chosen }], look, ["selection.set", { range: book.selection, active: book.activeCell }],
     ]);
-    const had = (found.value as { selection?: string } | undefined)?.selection;
-    if (!had) return null;
     const within = chosen.split(",").map(rangeOf);
-    const cells = had.split(",").map(rangeOf).flatMap(({ from, to }) => {
+    const found = [inUse, inChosen].flatMap(({ value }) => (value as { selection?: string } | undefined)?.selection?.split(",") ?? []).map(rangeOf).flatMap(({ from, to }) => {
       const each: string[] = [];
       for (let row = from[1]; row <= to[1]; row++) {
         for (let column = from[0]; column <= to[0]; column++) if (within.some((one) => has(one, [column, row]))) each.push(named([column, row]));
       }
       return each;
     });
+    // One cell chosen where nothing is in use is found by neither: it is looked at itself.
+    const cells = [...new Set([...within.filter(({ from, to }) => named(from) === named(to)).map(({ from }) => named(from)), ...found])];
     const read = (await together(control, cells.map((cell): Call => ["cell.get", { cell }]))) as Cell[];
     const notes = cells.filter((_, n) => read[n].comment && !read[n].comment!.threaded);
     return notes.length ? control.execute("edit.clearComments", { range: notes.join(",") }) : null;

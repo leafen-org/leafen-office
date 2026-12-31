@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { copyParts, readPaste } from "@leafen/shared-web/copyParts";
 import type { KeptCopy } from "@leafen/shared-web/keptClipboard.js";
 import { reloadKeys } from "../aboutToLeave";
-import { base64Of } from "../base64";
+import { pictureBase64 } from "../base64";
 import { download, downloadedAs } from "../download";
 import { goesOpen } from "../goesOut";
 import { writtenAs, type Studio } from "../hangul";
@@ -53,6 +53,8 @@ type Said = {
   hasSelection: boolean;
   /** Cells of a table chosen whole, which are copied and cut as what is chosen is, though no letters are chosen. */
   cells?: boolean;
+  /** Words of a header, a footer or a note chosen, which hasSelection doesn't tell of. */
+  aside?: boolean;
   picture: boolean;
   boxed: boolean;
   apart: boolean;
@@ -63,9 +65,9 @@ const noHighlight = "#ffffff"; // check-colors: data — the studio's own word f
 const colourOf = (value?: string) => (value && /^#[0-9a-f]{6}$/iu.test(value) ? value.slice(1).toUpperCase() : null);
 
 function hereOf(said: Said): Here {
-  const { char, para, style, styles, inTable, hasSelection, cells, picture } = said;
+  const { char, para, style, styles, inTable, hasSelection, cells, aside, picture } = said;
   return {
-    picked: false, nothing: !hasSelection && !cells, table: inTable, picture, object: picture,
+    picked: false, nothing: !hasSelection && !cells && !aside, table: inTable, picture, object: picture,
     bold: char.bold, italic: char.italic, underline: char.underline, strike: char.strikethrough, superscript: char.superscript, subscript: char.subscript,
     font: char.fontFamily, size: char.fontSize ? char.fontSize / 100 : null, style: styles.find(({ id }) => id === style)?.name, align: para.alignment ?? null,
     bullets: para.headType === "Bullet", numbering: para.headType === "Number",
@@ -141,6 +143,8 @@ export function useHangulMenus({ studio, page, korean, hwpx, stem, password, wai
         const to = String(data.to ?? ""), kept = followOut(to);
         setTold(kept && (kept === "blocked" ? { words: t("link.blocked"), to } : "link.nowhere"));
       }
+      // A key or a paste that would change a protected cell, which the frame keeps as it is (its studio-protected.js): said once, and while more come.
+      else if (data.leafenStudio === "protected") setTold({ words: t("menu.protectedCell") });
       else if (data.leafenStudio === "copied") copies.current.get(data.id ?? -1)?.({ text: data.text ?? "", html: data.html ?? "" });
       else if (data.leafenStudio === "key") {
         const line = owned.find((one) => one.keys === data.keys);
@@ -238,7 +242,7 @@ export function useHangulMenus({ studio, page, korean, hwpx, stem, password, wai
         input.accept = pictureTypes.join(",");
         input.onchange = async () => {
           const file = input.files?.[0];
-          if (file) void then({ name: file.name, mime: file.type, base64: await base64Of(file) });
+          if (file) void then({ name: file.name, mime: file.type, base64: await pictureBase64(file) });
         };
         input.click();
       },

@@ -22,6 +22,7 @@ import { marksDone } from "./documentMarks";
 import { t } from "./i18n";
 import { aside, type Call, type Control } from "./engineCalls";
 import { putsComment } from "./newComment";
+import { notesAgain } from "./noteChanges";
 import { engineBase, forEngine } from "./packages";
 import { Refusal, refusalOf, Said } from "./refusals";
 import { fileKeptShut, officeShut } from "./shutFiles";
@@ -160,5 +161,9 @@ export async function makeComparison(fileId: string, person: string, control: Co
   }
   marksDone();
   saves.changed();
-  if (await saves.settle()) comparisonDone(fileId);
+  if (!(await saves.settle())) return;
+  comparisonDone(fileId);
+  // What the file saved has marked in its notes is known by it alone.
+  notesAgain(control);
+  marksDone();
 }

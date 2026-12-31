@@ -3,13 +3,17 @@
 // (saves.ts), and it is said no more once one goes through. Where the drive can't be reached nothing of it is said here:
 // the head's card tells of working without a connection, which is of use then alone.
 import { useCallback, useState } from "react";
-import type { MessageKey } from "./i18n";
+import { joinSentences } from "@leafen/shared-web/sentenceGap";
+import { t, type MessageKey } from "./i18n";
 import type { FullStorage } from "./errorsWire.generated";
 import { Refusal, storageName } from "./refusals";
+import { StaysOpen } from "./reopen";
 import type { SaveState } from "./saves";
 import { LockedElsewhere, NewerVersion, Unreached } from "./wopi";
 
 export type SaveFailure = {
+  /** What came of the file in the drive meanwhile, said before why: its newer version, which what was changed here keeps from opening. */
+  first?: MessageKey;
   why: MessageKey;
   /** Whom that names. */
   who?: string;
@@ -37,13 +41,22 @@ const byStatus: Record<number, SaveFailure> = {
   413: byReason.uploadTooLarge, 501: { why: "saveFailed.permission" }, 507: storage,
 };
 
+const under: Record<StaysOpen["since"], MessageKey> = { newer: "saveFailed.newerCame", taken: "saveFailed.takenSince" };
+
+/** What the head and the band say of it. */
+export const saidOfFailure = ({ first, why, who }: SaveFailure): string => joinSentences([first && t(first), t(why, { name: who ?? "" })]);
+
 /** What to say of a save that failed; null where the drive couldn't be reached. */
 function failureOf(error: unknown): SaveFailure | null {
+  if (error instanceof StaysOpen) {
+    const refused = failureOf(error.refused);
+    return refused && { ...refused, first: under[error.since] };
+  }
   if (error instanceof Unreached) return null;
   if (error instanceof LockedElsewhere || error instanceof NewerVersion) return byStatus[409];
   if (error instanceof Refusal) {
-    // A server paused, moved or standing by says so in its own band (ServerBand.tsx).
-    if (error.status === 503) return null;
+    // A server paused, moved or standing by says so in its own band (ServerBand.tsx); one whose file was held doesn't.
+    if (error.status === 503 && error.reason !== "backendError") return null;
     if (error.storage) return { ...othersStorage[error.storage.of], who: storageName(error.storage) };
     return byReason[error.reason] ?? byStatus[error.status] ?? { why: "saveFailed.server" };
   }

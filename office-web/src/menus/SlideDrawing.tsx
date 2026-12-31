@@ -3,7 +3,8 @@
 // the line to the next following the pointer, and end with a double press or
 // Enter, or with a press on the first point, which closes the shape and fills
 // it; Scribble draws as the pointer is dragged and ends as it is let go. Esc
-// lets it be. A text box is dragged the same way (drawnBox.ts). The new shape
+// lets it be. A text box (drawnBox.ts), a shape and the other lines (drawnShape.ts)
+// are dragged the same way, from one end to the other. The new shape
 // is chosen, and the next press is the pointer's again; where the engine won't
 // take it, the person is told why, as by any line of the menus. The
 // presentations' engine makes such a line of its points (shape.freeform) and
@@ -15,12 +16,12 @@ import { drawn as pictured, together, type Call } from "../engineCalls";
 import type { EngineControl } from "../engine";
 import { keysForBox, type BoxKeys } from "./boxKeys";
 import { boxOf, drawingNow, firstBox, noteDrawing } from "./drawnBox";
+import { firstShape, outlineOf, shapeOf, squared, toolOf, type Drawn } from "./drawnShape";
 import "./slide-drawing.css";
 
-export type Drawn = "curve" | "polyline" | "scribble" | "textBox";
 type Point = [number, number];
-/** Where the slide is on the screen and how many pixels a point is; the sheet over what the slide is shown in, and not its list. */
-type Place = { left: number; top: number; scale: number; sheet: { left: number; top: number; width: number; height: number } };
+/** Where the slide is on the screen and how many pixels a point is; the sheet over what the slide is shown in, and not its list; and where on the sheet one of a first size begins, to be in the slide's middle. */
+type Place = { left: number; top: number; scale: number; sheet: { left: number; top: number; width: number; height: number }; middle: Point };
 
 /** How near the first point a press closes the line, in pixels. */
 const CLOSES = 6;
@@ -45,15 +46,15 @@ function pathOf(points: Point[], smooth: boolean, closed = false): string {
   return d;
 }
 
-/** The box between two points. */
-const boxed = ([[x, y], [u, v] = [x, y]]: Point[]) => `M${x} ${y}H${u}V${v}H${x}Z`;
-
 function Sheet({ kind, place, onDrawing, onDone }: { kind: Drawn; place: Place; onDrawing: (finish: () => void) => void; onDone: (points: Point[] | null, closed: boolean) => void }) {
   const [points, setPoints] = useState<Point[]>([]);
   const [pointer, setPointer] = useState<Point | null>(null);
   const drawn = useRef<Point[]>([]);
   const down = useRef(false);
-  const { sheet } = place;
+  const { sheet, middle } = place;
+  // From one end to the other, as a text box and a shape are, and a line that isn't drawn by its points.
+  const ends = kind === "textBox" || typeof kind === "object" ? kind : null;
+  const shape = typeof kind === "object" ? kind : null;
   const here = (event: { clientX: number; clientY: number }): Point => [event.clientX - sheet.left, event.clientY - sheet.top];
   const put = (all: Point[]) => setPoints((drawn.current = all));
   // Two presses at the end of a curve or a polyline put the last point twice.
@@ -68,6 +69,11 @@ function Sheet({ kind, place, onDrawing, onDone }: { kind: Drawn; place: Place; 
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.key === "Escape") finish.current([]);
+      // By Enter alone a shape is in the slide's middle, once the Enter that picked it in the menu is let go.
+      else if (shape) {
+        const [from = middle, to = from] = drawn.current;
+        if (!event.repeat) finish.current([from, to]);
+      }
       else finish.current(ended(drawn.current));
     };
     // A press anywhere else — the menus, the slides' list — lets the line be, as a new window size does.
@@ -84,7 +90,7 @@ function Sheet({ kind, place, onDrawing, onDone }: { kind: Drawn; place: Place; 
   }, []);
   const smooth = kind !== "polyline";
   // Drawn as the pointer is dragged, not from press to press.
-  const dragged = kind === "scribble" || kind === "textBox";
+  const dragged = kind === "scribble" || ends !== null;
   const shown = dragged || !pointer ? points : [...points, pointer];
   return (
     <div className="slide-drawing" style={{ left: sheet.left, top: sheet.top, width: sheet.width, height: sheet.height }}
@@ -104,18 +110,18 @@ function Sheet({ kind, place, onDrawing, onDone }: { kind: Drawn; place: Place; 
       onPointerMove={(event) => {
         const point = here(event);
         if (!dragged) return setPointer(point);
-        if (kind === "textBox") return void (down.current && put([points[0], point]));
+        if (ends) return void (down.current && put([points[0], shape && event.shiftKey ? squared(points[0], point, shape.line) : point]));
         if (down.current && !near(point, points[points.length - 1] ?? [-99, -99], STEP)) put([...points, point]);
       }}
       onPointerUp={() => {
         if (!dragged || !down.current) return;
         down.current = false;
         const [from, to = from] = drawn.current;
-        finish.current(kind === "textBox" ? [from, to] : drawn.current);
+        finish.current(ends ? [from, to] : drawn.current);
       }}
       onDoubleClick={() => !dragged && finish.current(ended(drawn.current))}>
       <svg width={sheet.width} height={sheet.height} aria-hidden="true">
-        <path d={kind === "textBox" ? (shown.length ? boxed(shown) : "") : pathOf(shown, smooth)} />
+        <path d={ends ? (shown.length ? outlineOf(shown, ends) : "") : pathOf(shown, smooth)} />
       </svg>
     </div>
   );
@@ -128,7 +134,7 @@ type Drawing = { kind: Drawn; place: Place; put: Put };
 /** The drawing of a line on a presentation's slide, and the sheet it is drawn on while it is. */
 export function useSlideDrawing(control: EngineControl | null): { draw: (kind: Drawn, put: Put) => void; sheet: ReactNode } {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
-  const on = drawing?.kind ?? null;
+  const on = drawing ? toolOf(drawing.kind) : null;
   // The toolbar, drawn with this, has the tool pressed.
   if (drawingNow() !== on) noteDrawing(on);
   // A text box's keys (boxKeys.ts), from the press that takes its tool on till they are the engine's again.
@@ -142,14 +148,17 @@ export function useSlideDrawing(control: EngineControl | null): { draw: (kind: D
     keys.current = null;
     void together({ execute: (command, params = {}) => put(command, params) }, calls).then(pictured).then(() => written?.into(), () => written?.left());
   }, []);
+  /** Puts a shape in the slide, one thing to undo however many steps it takes. */
+  const shape = useCallback((put: Put, calls: Call[]) => void together({ execute: (command, params = {}) => put(command, params) }, calls).catch(() => undefined), []);
   const done = useCallback(({ kind, place, put }: Drawing, points: Point[] | null, closed = false) => {
     setDrawing(null);
     if (!points || !control) return letGo();
     // The sheet's pixels as the slide's points.
     const onSlide = points.map(([x, y]) => [x + place.sheet.left - place.left, y + place.sheet.top - place.top].map((at) => Math.round((at / place.scale) * 10) / 10));
     if (kind === "textBox") return box(put, boxOf(onSlide));
+    if (typeof kind === "object") return shape(put, shapeOf(onSlide, kind));
     void put("shape.freeform", { points: onSlide, closed, smooth: kind !== "polyline" });
-  }, [control, letGo, box]);
+  }, [control, letGo, box, shape]);
   const draw = useCallback((kind: Drawn, put: Put) => {
     if (!control) return;
     letGo();
@@ -162,28 +171,30 @@ export function useSlideDrawing(control: EngineControl | null): { draw: (kind: D
     void (control.uiInspect() as Promise<{ slideRect?: number[]; canvasRect?: number[]; canvasScale?: number; ui?: { view?: string } } | null>).then((seen) => {
       const stage = document.querySelector<HTMLElement>(".office-stage")?.getBoundingClientRect();
       if (early === false) return letGo();
-      // Where all the slides are laid out, or one with its notes, there is none to draw on: a box goes in the slide's middle.
-      const drawnOn = kind !== "textBox" || seen?.ui?.view === "normal" || seen?.ui?.view === "outline";
+      // Where all the slides are laid out, or one with its notes, there is none to draw on: a box or a shape goes in the slide's middle.
+      const drawnOn = typeof kind === "string" && kind !== "textBox" || seen?.ui?.view === "normal" || seen?.ui?.view === "outline";
+      const first = typeof kind === "object" ? firstShape(kind) : firstBox, wide = [480 - first[0] / 2, 270 - first[1] / 2];
       if (!drawnOn || !seen?.slideRect || !seen.canvasScale || !canvas || !stage) {
-        return void (kind === "textBox" && box(put, [["insert.textBox", { rect: [480 - firstBox[0] / 2, 270 - firstBox[1] / 2, ...firstBox] }]]));
+        if (typeof kind === "object") return shape(put, shapeOf([wide, wide], kind));
+        return void (kind === "textBox" && box(put, [["insert.textBox", { rect: [...wide, ...firstBox] }]]));
       }
       const at = canvas.getBoundingClientRect();
-      const [x, y, wide, high] = seen.canvasRect ?? [0, 0, at.width, at.height];
+      const [x, y, across, high] = seen.canvasRect ?? [0, 0, at.width, at.height];
       const left = Math.max(stage.left, at.left + x), top = Math.max(stage.top, at.top + y);
-      const width = Math.min(stage.right, at.left + x + wide) - left, height = Math.min(stage.bottom, at.top + y + high) - top;
+      const width = Math.min(stage.right, at.left + x + across) - left, height = Math.min(stage.bottom, at.top + y + high) - top;
       const [slideX, slideY, slideWide, slideHigh] = seen.slideRect, scale = seen.canvasScale;
       const slide = { left: at.left + slideX, top: at.top + slideY };
-      const middle: Point = [slide.left + (slideWide - firstBox[0] * scale) / 2 - left, slide.top + (slideHigh - firstBox[1] * scale) / 2 - top];
-      const now: Drawing = { kind, put, place: { ...slide, scale, sheet: { left, top, width, height } } };
+      const middle: Point = [slide.left + (slideWide - first[0] * scale) / 2 - left, slide.top + (slideHigh - first[1] * scale) / 2 - top];
+      const now: Drawing = { kind, put, place: { ...slide, scale, sheet: { left, top, width, height }, middle } };
       ends = (put) => done(now, put ? [middle, middle] : null);
       if (early) ends(true);
       else setDrawing(now);
     }, () => letGo());
-  }, [control, letGo, box, done]);
+  }, [control, letGo, box, shape, done]);
   return {
     draw,
     sheet: drawing && (
-      <Sheet key={drawing.kind} kind={drawing.kind} place={drawing.place} onDrawing={(finish) => void (dragged.current = finish)}
+      <Sheet key={JSON.stringify(drawing.kind)} kind={drawing.kind} place={drawing.place} onDrawing={(finish) => void (dragged.current = finish)}
         onDone={(points, closed) => done(drawing, points, closed)} />
     ),
   };

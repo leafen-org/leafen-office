@@ -137,10 +137,10 @@ function inPlace({ places, asked }: Matches, at: number, into: string): object {
   return { ...sent(asked), ...(written === undefined ? {} : { text: written }), with: into, at: place };
 }
 
-/** Replaces every match; `control` the engine for one thing done, which one undo takes back. */
-export async function replaceMatches(kind: "docx" | "pptx", control: Control, matches: Matches, into: string): Promise<void> {
+/** Replaces every match; `control` the engine for one thing done, which one undo takes back. How many it replaced: a document's in its headers, footers and notes too, which none is found in. */
+export async function replaceMatches(kind: "docx" | "pptx", control: Control, matches: Matches, into: string): Promise<number> {
   const { places, asked } = matches;
-  if (kind === "docx") return void (await control.execute("edit.replaceAll", { ...sent(asked), with: instead(into, asked) }));
+  if (kind === "docx") return ((await control.execute("edit.replaceAll", { ...sent(asked), with: instead(into, asked) })) as { replaced?: number } | null)?.replaced ?? matches.count;
   // A presentation's engine undoes a command at a time: each way the words are written is replaced by one, wherever it
   // is, where none is sought in what another became, nor in another. Else each match at its own place, from the last.
   const said = (words: string) => (asked.matchCase ? words : words.toLowerCase());
@@ -150,4 +150,5 @@ export async function replaceMatches(kind: "docx" | "pptx", control: Control, ma
   const apart = ways.every((way, n) => !n || (!has(into, way) && !ways.slice(0, n).some((before) => has(way, before))));
   await together(control, apart ? ways.map((way): Call => ["text.replace", { ...sent(asked), text: way, with: into }])
     : [...places.keys()].reverse().map((at): Call => ["text.replace", inPlace(matches, at, into)]));
+  return matches.count;
 }

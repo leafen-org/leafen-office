@@ -3,6 +3,7 @@
 // formulas, formats, merged blocks, notes and links —, its names, and what
 // of it an OpenDocument file made here doesn't carry, counted to be said.
 import { looksOf, type Font, type Looks } from "./xlsxLooks";
+import type { Numbered } from "../numberedFormats";
 import { formatOf } from "./odsNumbers";
 import { all, attribute, first, on, placeOf, rangeOf, unescaped, within, type Parts, type Range, type Related } from "./xlsxParts";
 
@@ -35,14 +36,14 @@ function stringOf(of: Element, looks: Looks): { text: string; runs?: Run[] } {
   return { text: read.map((run) => run.text).join(""), runs: read };
 }
 
-/** The workbook at bytes' parts; null where it isn't one. */
-export async function bookOf(parts: Parts): Promise<Book | null> {
+/** The workbook at bytes' parts, the formats it names by a number alone as `numbered` says; null where it isn't one. */
+export async function bookOf(parts: Parts, numbered: Numbered = () => undefined): Promise<Book | null> {
   const top = await parts.related("");
   const main = top.find((one) => one.type === "officeDocument")?.target ?? "xl/workbook.xml";
   const workbook = await parts.xml(main);
   if (!workbook || workbook.documentElement.localName !== "workbook") return null;
   const relations = await parts.related(main);
-  const looks = await looksOf(parts, relations, formatOf);
+  const looks = await looksOf(parts, relations, (id, code) => formatOf(id, code ?? numbered(id) ?? null));
   const strings = await (async () => {
     const shared = relations.find((one) => one.type === "sharedStrings");
     const read = shared ? await parts.xml(shared.target) : null;

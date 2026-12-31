@@ -6,13 +6,14 @@
 // slides and cells as they come near, so those are marked as they are drawn;
 // a Hangul file's pages are drawn again with the marks (hangulEdits.ts).
 import { sameSheet } from "@leafen/shared-web/sameSheet";
-import { cellValues } from "./cellValues";
+import { cellValues, noneBeside } from "./cellValues";
+import { numberedFormats } from "./numberedFormats";
 import { deckEdits, type NoteLine } from "./deckEdits";
 import { showSlide } from "./deckParts";
-import { editsOf, type Edit } from "./edits";
+import { inDocument, mark } from "./documentEdits";
 import { t } from "./i18n";
 import { inHangul } from "./hangulEdits";
-import { readInLight } from "./read";
+import { numbersSaid } from "./numberFormats";
 import { cellsChanged } from "./tableMatch";
 import "./show-edits.css";
 
@@ -27,6 +28,8 @@ export type Shown = {
   deck?: { slides: ReadonlySet<number>; notes: NoteLine[][] };
   /** A Hangul file's: draws every page with its marks, to print them. */
   drawAll?: () => void;
+  /** A Word file's: cuts its pages anew, as what was taken out has room on them only while the changes are highlighted. */
+  cutAgain?: () => void;
 };
 
 export type Version = { bytes: Uint8Array; into: HTMLElement; sheets: HTMLElement };
@@ -36,150 +39,11 @@ export type Version = { bytes: Uint8Array; into: HTMLElement; sheets: HTMLElemen
  * and marks none; another's is null.
  */
 export async function showEdits(kind: string, base: string, name: string, language: string, now: Version, before: Uint8Array | null): Promise<Shown | null> {
-  if (kind === "xlsx") return inWorkbook(now, before);
+  if (kind === "xlsx") return inWorkbook(base, now, before);
   if (!before) return null;
   if (kind === "docx") return inDocument(base, name, language, now, before);
   if (kind === "pptx") return inSlides(now, before);
   return inHangul(base, now, before);
-}
-
-/** Wraps a paragraph's words that came in marks, and puts those that went where they were. */
-function mark(paragraph: HTMLElement, edit: Edit): HTMLElement | null {
-  const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
-  const texts: Text[] = [];
-  while (walker.nextNode()) texts.push(walker.currentNode as Text);
-  let at = 0;
-  let within = 0;
-  let first: HTMLElement | null = null;
-  const marked = (how: string, text: string) => {
-    const span = Object.assign(document.createElement("span"), { className: `edit-${how}`, textContent: text });
-    first ??= span;
-    return span;
-  };
-  for (const { how, text } of edit.pieces) {
-    if (how === "removed") {
-      const gone = marked("removed", text);
-      const here = texts[at];
-      if (!here) paragraph.append(gone);
-      else if (within === 0) here.before(gone);
-      else {
-        const rest = here.splitText(within);
-        texts.splice(at + 1, 0, rest);
-        rest.before(gone);
-        at++;
-        within = 0;
-      }
-      continue;
-    }
-    for (let left = text.length; left > 0 && texts[at];) {
-      const here = texts[at];
-      const take = Math.min(left, here.data.length - within);
-      if (how === "added" && take > 0) {
-        const part = within ? here.splitText(within) : here;
-        const rest = part.data.length > take ? part.splitText(take) : null;
-        const span = marked("added", "");
-        part.before(span);
-        span.append(part);
-        texts.splice(at, 1, ...(within ? [here] : []), part, ...(rest ? [rest] : []));
-        at += within ? 2 : 1;
-        within = 0;
-      } else if (within + take < here.data.length) within += take;
-      else (at++, (within = 0));
-      left -= take;
-    }
-  }
-  return first;
-}
-
-const goTo = (places: () => (HTMLElement | null)[]) => (at: number) => {
-  const all = places();
-  for (const place of all) place?.classList.remove("edit-here");
-  all[at]?.classList.add("edit-here");
-  all[at]?.scrollIntoView({ block: "center", behavior: "smooth" });
-};
-
-/** What the light view answers of a document it drew: `whole` has its paragraphs as the file has them while something reads them, where a page ends in one. */
-type WordRead = { wordRead?: { whole: <Done>(run: () => Done) => Done } };
-const whole = <Done>(root: HTMLElement & WordRead, run: () => Done): Done => (root.wordRead ? root.wordRead.whole(run) : run());
-
-/** A Word file: both versions drawn, paragraph against paragraph. */
-async function inDocument(base: string, name: string, language: string, now: Version, before: Uint8Array): Promise<Shown> {
-  const older = document.createElement("main");
-  older.className = "light edit-unseen";
-  now.into.after(older);
-  let was: Was;
-  try {
-    await readInLight(base, "docx", before, name, language, older, document.createElement("nav"));
-    was = whole(older, () => {
-      const all = paragraphs(older);
-      return { old: all.map((one) => one.textContent ?? ""), oldBoxes: boxesOf(older, all), looks: all.map((one) => one.className) };
-    });
-  } finally {
-    older.remove();
-  }
-  const places = whole(now.into, () => markedIn(now.into, was));
-  return { count: places.length, go: goTo(() => places) };
-}
-
-/** The paragraphs of the version before: their words, the boxes they are in, and the styles they are drawn by. */
-type Was = { old: string[]; oldBoxes: string[]; looks: string[] };
-
-/** Marks in a document drawn what it has another way than the one before it. */
-function markedIn(into: HTMLElement, { old, oldBoxes, looks }: Was): (HTMLElement | null)[] {
-  const here = paragraphs(into);
-  const boxes = boxesOf(into, here);
-  const places: (HTMLElement | null)[] = [];
-  // Several gone one after another are put by the same paragraph: each after the one before it, as they stood.
-  const lastBy = new Map<Element, HTMLElement>();
-  const putAfter = (by: Element | undefined, gone: HTMLElement) => {
-    if (!by) return;
-    (lastBy.get(by) ?? by).after(gone);
-    lastBy.set(by, gone);
-  };
-  // A style is drawn by its class, named for it in both versions.
-  const drawnAs = new Set(here.map((one) => one.className)), styles = [...into.querySelectorAll("style")].map((one) => one.textContent).join("\n");
-  const draws = (look: string) => drawnAs.has(look) || (look !== "" && look.split(" ").every((name) => styles.includes(`.${name}`)));
-  for (const edit of editsOf(old, here.map((one) => one.textContent ?? ""), { before: oldBoxes, now: boxes })) {
-    const beside = here[edit.to];
-    if (!edit.gone) places.push(beside ? mark(beside, edit) : null);
-    else {
-      // One gone of the body, or of a cell no longer there, by a cell of a table goes by the table instead.
-      const table = beside && edit.box !== boxes[edit.to] ? outermostTable(beside) : null;
-      const by = table ?? beside;
-      const gone = document.createElement("p");
-      // In the style it had, where the version still draws one so; else as what it stands by.
-      const own = looks[edit.from ?? -1] ?? "";
-      gone.className = draws(own) ? own : ((table ? here.find((one) => !one.closest("td, th")) : beside)?.className ?? here.at(-1)?.className ?? "");
-      gone.append(Object.assign(document.createElement("span"), { className: "edit-removed", textContent: edit.pieces[0].text }));
-      if (by && !edit.after) by.before(gone);
-      else putAfter(by ?? here.at(-1), gone);
-      places.push(gone);
-    }
-  }
-  return places;
-}
-
-/** A document's paragraphs with words, and a table's cell with none by its first: what was in a cell emptied is told in it. */
-const paragraphs = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("section.docx p")].filter((one) => {
-  const cell = one.closest("td, th");
-  return Boolean(one.textContent?.trim()) || (cell !== null && !cell.textContent?.trim() && cell.querySelector("p") === one);
-});
-
-/** The table a paragraph is in that no other table holds. */
-function outermostTable(paragraph: HTMLElement): HTMLElement | null {
-  let table = paragraph.closest("table");
-  for (let outer = table?.parentElement?.closest("table"); outer; outer = outer.parentElement?.closest("table")) table = outer;
-  return table;
-}
-
-/** The table's cell each paragraph is in — the table's place among the document's, its row's, the cell's — or "" for the body. */
-function boxesOf(root: HTMLElement, all: HTMLElement[]): string[] {
-  const tables = [...root.querySelectorAll("section.docx table")];
-  return all.map((one) => {
-    const cell = one.closest<HTMLTableCellElement>("td, th");
-    const row = cell?.parentElement;
-    return cell && row instanceof HTMLTableRowElement ? `${tables.indexOf(cell.closest("table")!)}:${row.rowIndex}:${cell.cellIndex}` : "";
-  });
 }
 
 /** The innermost element around each text of a slide that holds all of a paragraph's. */
@@ -280,9 +144,11 @@ export function blocksOf(cells: Iterable<string>): Block[] {
 }
 
 /** A workbook: cell against cell of the sheets of the same name, the rows and columns put in or taken out paired first (tableMatch.ts), marked as they are drawn. */
-async function inWorkbook(now: Version, before: Uint8Array | null): Promise<Shown | null> {
-  const hidden = new Map<string, Set<number>>();
-  const [old, next] = await Promise.all([before && cellValues(before), cellValues(now.bytes, hidden)]);
+async function inWorkbook(base: string, now: Version, before: Uint8Array | null): Promise<Shown | null> {
+  const numbered = await numberedFormats(base);
+  const [was, is] = [noneBeside(numbered), noneBeside(numbered)];
+  const [old, next] = await Promise.all([before && cellValues(before, was), cellValues(now.bytes, is)]);
+  const said = await numbersSaid(base, was.from1904);
   const root = now.into as HTMLElement & SheetRead;
   const grid = root.querySelector<HTMLElement>(".grid");
   if (!grid) return null;
@@ -307,9 +173,10 @@ async function inWorkbook(now: Version, before: Uint8Array | null): Promise<Show
       kept.set(name, Array.from({ length: used.bottom + 1 }, (_, row) => row));
       continue;
     }
-    const of = cellsChanged(old.get(were[sameSheet({ name, names: are }, were)]) ?? new Map<string, string>(), cells);
+    const wasCalled = were[sameSheet({ name, names: are }, were)];
+    const of = cellsChanged(old.get(wasCalled) ?? new Map<string, string>(), cells, { before: was.formats.get(wasCalled) ?? new Map(), now: is.formats.get(name) ?? new Map(), said });
     // What changed in a row hidden in the version is neither shown nor counted.
-    const unseen = hidden.get(name);
+    const unseen = is.hidden.get(name);
     if (unseen?.size) for (const at of of.keys()) if (unseen.has(Number(at.split(",")[0]))) of.delete(at);
     if (!of.size) continue;
     changed.set(name, of);

@@ -7,11 +7,13 @@
 // only what it holds apart from the one read before it comes over the network
 // (versions.ts).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Boxes } from "@leafen/shared-web/boxFault";
 import { ArrowLeftIcon, CaretDownIcon, CaretUpIcon, KeyboardIcon, PrintIcon } from "@leafen/shared-web/icons";
 import { hangulHeld } from "@leafen/shared-web/hangulShut";
 import { printRead } from "@leafen/shared-web/printRead";
 import type { HomeKind } from "./kinds";
 import { CopyVersion } from "./CopyVersion";
+import { ListPick } from "./ListPick";
 import { readInLight, readPages } from "./read";
 import { useNotMade } from "./making";
 import { t } from "./i18n";
@@ -21,6 +23,7 @@ import { OutlinePane } from "./OutlinePane";
 import "./version-pages.css";
 import { placeRead, sideOf } from "./pagePlace";
 import { showEdits, type Shown } from "./showEdits";
+import { slideIn, type Looked } from "./deckEdits";
 import { VersionDeck, type DeckVersion } from "./VersionDeck";
 import { colourOf, VersionList } from "./VersionList";
 import { allVersions, nameVersion, versionBefore, versionReader, whenOf, type Version } from "./versions";
@@ -41,7 +44,7 @@ let everyRow = false;
 /** How long a workbook waits to be compared before it is shown whole, so that one compared at once isn't seen to fold. */
 const compareFirst = 400;
 
-export function VersionHistory({ fileId, name, parent, reading, held, language, canRestore, onRestore, onClose }: {
+export function VersionHistory({ fileId, name, parent, reading, held, slide, language, canRestore, onRestore, onClose }: {
   fileId: string;
   name: string;
   /** The folder the file is in, where a copy goes. */
@@ -49,6 +52,8 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
   reading: Reading | null;
   /** The version the editor holds, with its bytes. */
   held: () => Content | null;
+  /** Which slide of a presentation is looked at as the history opens, from 0. */
+  slide?: () => Promise<number>;
   language: string;
   /** Whether the editor holds the file, so a version can be restored. */
   canRestore: boolean;
@@ -83,6 +88,9 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
   // A presentation's version, for its slides down the side and its notes; and the colour of the version's author.
   const [deck, setDeck] = useState<DeckVersion | null>(null);
   const [by, setBy] = useState("");
+  // Its slide looked at, from the editor to a version and from one to another (slideIn).
+  const [opened] = useState(() => slide?.().catch(() => 0));
+  const looked = useRef<Looked | null>(null);
   const all = useRef<Version[]>([]);
   all.current = versions ?? [];
   const reader = useMemo(() => versionReader(fileId, held), [fileId, held]);
@@ -123,7 +131,12 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
       if (given.signal.aborted) return;
       stage.current?.replaceChildren(into, sheets);
       drawnIn.current = into;
-      if (reading.kind === "pptx") setDeck({ bytes, into });
+      if (reading.kind === "pptx") {
+        const start = await slideIn(bytes, looked.current ?? { at: (await opened) ?? 0 }).catch(() => 0);
+        if (given.signal.aborted) return;
+        looked.current = { bytes, at: start };
+        setDeck({ bytes, into, start });
+      }
       if (reading.kind === "hwp") (setPrintHeld(hangulHeld(bytes)?.printing ?? false), await readPages(reading.base, bytes, into));
       else await readInLight(reading.base, reading.kind, bytes, name, language, into, sheets);
       if (given.signal.aborted) return;
@@ -153,7 +166,9 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
       told(error);
     });
     return () => given.abort();
-  }, [chosen, reading, name, language, reader, told]);
+  }, [chosen, reading, name, language, reader, told, opened]);
+  // Those marked as they came were cut as they were shown.
+  useLayoutEffect(() => edits?.cutAgain?.(), [highlight]); // eslint-disable-line react-hooks/exhaustive-deps
   // A Word file's pages stand where pagePlace.ts puts them: in the middle, or clear of the sidebar, the room scrolling
   // sideways to them, the sidebar with them; placed again as the room changes and as they are drawn anew.
   const docx = reading?.kind === "docx";
@@ -236,11 +251,11 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
           <div className="versions-tools">
             {/* A workbook's view has its own zoom under its sheets: here, print and the zoom are greyed. */}
             <button className="round small" aria-label={t("versions.print")} title={t("versions.print")} disabled={drawing || reading.kind === "xlsx" || printHeld} onClick={print}><PrintIcon /></button>
-            <select value={zoom} aria-label={t("versions.zoom")} title={t("versions.zoom")} disabled={reading.kind === "xlsx"} onChange={(event) => setZoom(event.target.value === "fit" ? "fit" : Number(event.target.value))}>
+            <ListPick value={zoom} aria-label={t("versions.zoom")} title={t("versions.zoom")} disabled={reading.kind === "xlsx"} onChange={(event) => setZoom(event.target.value === "fit" ? "fit" : Number(event.target.value))}>
               <option value="fit">{t("view.fit")}</option>
               <hr />
               {[50, 75, 90, 100, 125, 150, 200].map((percent) => <option key={percent} value={percent}>{percent}%</option>)}
-            </select>
+            </ListPick>
             {/* The input tools after a rule, greyed where none are turned on, as they are here. */}
             <span className="versions-rule" />
             <span className="versions-input" aria-disabled="true" title={t("versions.inputTools")}>
@@ -260,12 +275,14 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
           {docx && !failed && <OutlinePane shown={tabsShown} onToggle={() => setTabsShown((was) => !was)} />}
           {(drawing || busy) && !failed && <WaitingOver />}
           <div className={`versions-stage${highlight ? "" : " plain"}`} data-zoom={zoom} ref={stage} style={zoom === "fit" ? undefined : ({ "--reading-zoom": zoom / 100 } as React.CSSProperties)} />
-          {reading?.kind === "pptx" && deck && !failed && <VersionDeck base={reading.base} version={deck} edits={edits} at={at} highlight={highlight} zoom={zoom} />}
+          {reading?.kind === "pptx" && deck && !failed && <VersionDeck base={reading.base} version={deck} edits={edits} at={at} highlight={highlight} zoom={zoom}
+            onSlide={(index) => (looked.current = { bytes: deck.bytes, at: index })} />}
         </div>
       </div>
       <VersionList fileId={fileId} versions={versions} chosen={chosen} naming={naming} language={language} highlight={highlight} onHighlight={(on) => setHighlight((highlighting = on))}
         unchanged={reading?.kind === "xlsx" ? unchanged : undefined} onUnchanged={(on) => (setUnchanged((everyRow = on)), void edits?.rows?.(on))} onChoose={setChosen}
         onMenu={(version, x, y) => setMenu({ items: itemsOf(version), x, y })} onName={(version, written) => void rename(version, written)} onFailed={told} />
+      <Boxes>
       {menu && <Menu items={menu.items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {asking && (
         <div className="scrim">
@@ -282,6 +299,7 @@ export function VersionHistory({ fileId, name, parent, reading, held, language, 
       )}
       {copying && <CopyVersion fileId={fileId} name={name} kind={reading ? homeOfReading[reading.kind] : null} parent={parent}
         version={copying} language={language} onClose={() => setCopying(null)} onFailed={told} />}
+      </Boxes>
       {printing && <div className="toast" role="status">{t("print.making")}</div>}
     </div>
   );

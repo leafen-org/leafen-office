@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Session } from "@leafen/shared-web/authWire.generated";
 import { followSessionRenewals, followStoredSession, loadSession } from "@leafen/shared-web/authSessionStore";
+import { Boxes } from "@leafen/shared-web/boxFault";
 import { leaveForSignIn } from "@leafen/shared-web/commonSignIn";
 import { turnPage } from "@leafen/shared-web/readingSides";
 import { useAccountLanguage } from "./accountLanguage";
@@ -146,7 +147,8 @@ export function App() {
     return <NoOneSignedIn file={fileOf(window.location.pathname)?.id ?? null} leaves={cameSignedOut.current} />;
   }
   // Someone else signing in in another tab starts the screen anew as them:
-  // an editor lets the file go as the one who held it and opens it again.
+  // an editor lets the file go as the one who held it and opens it again, in
+  // its page loaded anew where its engine ran there (useOpenFile.ts).
   // Signed in, the band of the server's standing is over every screen, and what an earlier version left here of a file.
   const home = homeOf(window.location.pathname);
   const outside = outsideOf(window.location.pathname);
@@ -161,10 +163,12 @@ export function App() {
   if (presented) return <PresenterView fileId={presented} />;
   return (
     <>
-      <ServerBand />
-      <EarlierUnsent key={session.user.id} user={session.user.id} />
-      <LeftSaid key={`left ${session.user.id}`} user={session.user.id} />
-      <KeepsAsked key={`keeps ${session.user.id}`} user={session.user.id} />
+      <Boxes>
+        <ServerBand />
+        <EarlierUnsent key={session.user.id} user={session.user.id} />
+        <LeftSaid key={`left ${session.user.id}`} user={session.user.id} />
+        <KeepsAsked key={`keeps ${session.user.id}`} user={session.user.id} />
+      </Boxes>
       {signedIn && signedIn.user.id !== session.user.id && <SignedOut email={session.user.email} now={signedIn.user.email} />}
       {home ? (
         <Home key={session.user.id} kind={home} session={session} language={language} />

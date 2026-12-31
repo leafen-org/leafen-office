@@ -1,17 +1,21 @@
 diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
-index 5d193b7..5530878 100644
+index d34e3ad..70779bd 100644
 --- a/crates/engine/src/cmd/tools/compare.rs
 +++ b/crates/engine/src/cmd/tools/compare.rs
-@@ -7,7 +7,7 @@ use super::{
+@@ -8,10 +8,10 @@ use super::{
  use wordcraft_doc::para::OBJ;
  
- /// Compare and Combine take the same settings.
--pub(super) const COMPARE_PARAMS: &str = r#"{"path"?: string (revised document), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}"#;
-+pub(super) const COMPARE_PARAMS: &str = r#"{"path"?: string (revised document), "data"?: base64 (the revised document's bytes; `path` then only names it), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}"#;
+ /// Parameters for `review.compare`.
+-pub(super) const COMPARE_PARAMS: &str = r#"{"path"?: string (revised document), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (default word, except a paragraph mostly made of CJK characters, which diffs by character unless "word" is given explicitly; character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables and fields, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}; pre-existing tracked deletions in both inputs are accepted before diffing"#;
++pub(super) const COMPARE_PARAMS: &str = r#"{"path"?: string (revised document), "data"?: base64 (the revised document's bytes; `path` then only names it), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (default word, except a paragraph mostly made of CJK characters, which diffs by character unless "word" is given explicitly; character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables and fields, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}; pre-existing tracked deletions in both inputs are accepted before diffing"#;
+ 
+ /// Parameters for `review.combine`.
+-pub(super) const COMBINE_PARAMS: &str = r#"{"path"?: string (revised document), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (default word, except a paragraph mostly made of CJK characters, which diffs by character unless "word" is given explicitly; character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables and fields, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}"#;
++pub(super) const COMBINE_PARAMS: &str = r#"{"path"?: string (revised document), "data"?: base64 (the revised document's bytes; `path` then only names it), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (default word, except a paragraph mostly made of CJK characters, which diffs by character unless "word" is given explicitly; character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables and fields, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}"#;
  
  /// What Compare / Combine compares (the More >> settings of Word's dialog).
  struct CompareOptions {
-@@ -64,7 +64,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
+@@ -87,7 +87,7 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
      let (revised, plain_revised) = if let Some(t) = p::str(v, "text") {
          (Document::from_text(t), true)
      } else if let Some(path) = p::str(v, "path") {
@@ -20,7 +24,7 @@ index 5d193b7..5530878 100644
      } else {
          return Err(CmdError::Params("`path` or `text` of the revised document is required".into()));
      };
-@@ -178,6 +178,24 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
+@@ -215,6 +215,24 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
      }))
  }
  
@@ -42,11 +46,11 @@ index 5d193b7..5530878 100644
 +    Ok(std::mem::take(&mut read.doc))
 +}
 +
- /// Paired, inserted, and deleted footnote/endnote IDs resolved by [`prepare_notes`].
- struct NotePlan {
-     paired: Vec<(u32, u32)>,
+ /// Calls `f` on every paragraph inside `blocks` (walking nested tables iteratively to full depth).
+ fn for_each_para(blocks: &[Arc<Block>], mut f: impl FnMut(&Paragraph)) {
+     let mut stack: Vec<&Block> = blocks.iter().rev().map(|b| &**b).collect();
 diff --git a/crates/engine/src/cmd/tools/tests.rs b/crates/engine/src/cmd/tools/tests.rs
-index 2d0a0e5..d2eee75 100644
+index c480c69..58fbc6d 100644
 --- a/crates/engine/src/cmd/tools/tests.rs
 +++ b/crates/engine/src/cmd/tools/tests.rs
 @@ -1,5 +1,6 @@
@@ -54,8 +58,8 @@ index 2d0a0e5..d2eee75 100644
  
 +mod compare_bytes;
  mod compare_stage0;
+ mod compare_tracked_deletions;
  
- #[test]
 diff --git a/crates/engine/src/cmd/tools/tests/compare_bytes.rs b/crates/engine/src/cmd/tools/tests/compare_bytes.rs
 new file mode 100644
 index 0000000..8b0f4f6

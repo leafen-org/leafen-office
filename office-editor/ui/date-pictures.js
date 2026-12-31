@@ -9,9 +9,13 @@
 // other picture is what someone chose. The file itself is written so
 // only once the person changes it; a date put in as plain words stays.
 
+import { boxSizes } from "./box-sizes.js";
 import { withBuiltInStyles } from "./built-in-styles.js";
 import { withFieldFonts } from "./field-fonts.js";
+import { withoutFirstPage } from "./first-page-picture.js";
 import { withEnglishWords } from "./latin-words.js";
+import { withNumberedFormats } from "./numbered-formats.js";
+import { withUnstyledTables } from "./unstyled-tables.js";
 import { withPlainEmoji } from "./word-emoji.js";
 import { bytesOf, written, zipped } from "./zip-parts.js";
 
@@ -48,12 +52,17 @@ export function withRightPictures(xml) {
   return mended ? made : null;
 }
 
-/** The file as its engine is to read it: a Word file's date pictures right, its emoji as text, its fields in fonts that have their letters, the styles the engine names there, and its English words said to be; null where it is to read it as it is. */
-export async function forEngine(kind, bytes) {
-  if (kind !== "docx") return null;
+/** The file as its engine is to read it: a Word file's date pictures right, its emoji as text, its fields in fonts that have their letters, the styles the engine names there, its English words said to be, and no picture of its first page as it was (first-page-picture.js); a presentation's text boxes the size they were given (box-sizes.js), and its tables without a style naming the one that has nothing (unstyled-tables.js); a workbook's formats named by a number alone said as its `region` ({ locale, date }) shows them (numbered-formats.js); null where it is to read it as it is. */
+export async function forEngine(kind, bytes, region) {
+  if (kind !== "docx" && kind !== "pptx" && kind !== "xlsx") return null;
   try {
     const zip = await zipped(bytes);
-    const parts = new Map(), all = new Map();
+    if (kind !== "docx") {
+      const mended = new Map(await (kind === "pptx" ? withUnstyledTables(zip) : withNumberedFormats(zip, region)));
+      const others = kind === "pptx" ? await boxSizes(zip, mended) : mended;
+      return others.size ? await written(zip, others) : null;
+    }
+    const parts = await withoutFirstPage(zip), all = new Map();
     const read = async (name) => new TextDecoder().decode((await bytesOf(zip, name)) ?? new Uint8Array());
     for (const name of Object.keys(zip.files).filter((name) => holding.test(name))) {
       const xml = await read(name);

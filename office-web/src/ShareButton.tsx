@@ -15,6 +15,7 @@ import { driveSettings, STARTING } from "./driveSettings";
 import { t } from "./i18n";
 import { copyAddress } from "./keptIn";
 import { Menu, type MenuItem } from "./Menu";
+import { underHead } from "./underHead";
 import type { DriveFacts } from "./wopi";
 import "./share-button.css";
 
@@ -113,23 +114,25 @@ export function ShareButton({ page, sharing, onOpen, onTold }: { page: string; s
 
 /** The mark of a file people outside the organization can open; pressed, it says what that means. */
 export function OutsideMark() {
-  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const open = at !== null;
+  const close = () => setAt(null);
   useEffect(() => {
     if (!open) return;
-    const key = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const key = (event: KeyboardEvent) => event.key === "Escape" && setAt(null);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [open]);
   return (
     <span className="outside-mark">
-      <button aria-expanded={open} onClick={() => setOpen(true)}>{t("share.outside")}</button>
-      {open && (
+      <button aria-expanded={open} onClick={(event) => setAt(event.currentTarget.getBoundingClientRect())}>{t("share.outside")}</button>
+      {at && (
         <>
-          <div className="outside-away" onMouseDown={() => setOpen(false)} />
-          <div className="outside-said" role="dialog" aria-label={t("share.outside")}>
+          <div className="outside-away" onMouseDown={close} />
+          <div className="outside-said" role="dialog" aria-label={t("share.outside")} style={{ insetInlineStart: underHead(at, 320), top: at.bottom + 8 }}>
             <strong>{t("share.outsideSaid")}</strong>
             <span>{t("share.outsideCare")}</span>
-            <button className="link-button" autoFocus onClick={() => setOpen(false)}>{t("share.understood")}</button>
+            <button className="link-button" autoFocus onClick={close}>{t("share.understood")}</button>
           </div>
         </>
       )}

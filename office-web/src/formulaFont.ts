@@ -6,8 +6,8 @@
 // (read.ts), and which is put in a page's drawing taken as a picture, which
 // has no font of the page's (pictures.ts).
 import { readEngineFile } from "@leafen/shared-web/engineFiles";
+import { formulaFonts as names } from "@leafen/shared-web/hangulPreview";
 
-const names = ["HyhwpEQ", "HancomEQN", "RHWP Hancom Legacy Equation", "Latin Modern Math"];
 const written = new RegExp(`font-family="[^"]*\\b(?:${names.join("|")})\\b`, "iu");
 
 let address = "";

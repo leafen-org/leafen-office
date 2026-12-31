@@ -3,7 +3,7 @@
 import { handFilesTo } from "./page-files.js";
 
 /** rhwp's, whose files are in vendor/. */
-export const VERSION = "0.9.2";
+export const VERSION = "0.9.3";
 // How long nothing may come of a studio that doesn't answer: not while its engine still comes, on a slow line.
 const STUDIO_WAIT_MS = 30_000;
 const vendor = new URL("./vendor/", import.meta.url);

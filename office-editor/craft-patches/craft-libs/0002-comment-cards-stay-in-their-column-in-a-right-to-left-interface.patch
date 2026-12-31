@@ -1,8 +1,8 @@
 diff --git a/crates/review/src/ui/balloons.rs b/crates/review/src/ui/balloons.rs
-index 34f5ab4002..be1f8aff18 100644
+index 80166cbb..eb2abbe2 100644
 --- a/crates/review/src/ui/balloons.rs
 +++ b/crates/review/src/ui/balloons.rs
-@@ -160,7 +160,6 @@ impl<'a> CommentBalloons<'a> {
+@@ -162,7 +162,6 @@ impl<'a> CommentBalloons<'a> {
          let room = ui.available_rect_before_wrap();
          let env = Env::of(ui);
          let words = env.words::<CommentsWords>();
@@ -10,7 +10,7 @@ index 34f5ab4002..be1f8aff18 100644
          let gap = env.tokens.space.gap.row;
          let width = width.unwrap_or(env.tokens.size.dock.column);
          let now = now.unwrap_or(0);
-@@ -176,17 +175,14 @@ impl<'a> CommentBalloons<'a> {
+@@ -178,17 +177,14 @@ impl<'a> CommentBalloons<'a> {
              a.page().cmp(&b.page()).then(a.anchor().y.total_cmp(&b.anchor().y)).then(a.anchor().x.total_cmp(&b.anchor().x))
          });
  
@@ -31,9 +31,9 @@ index 34f5ab4002..be1f8aff18 100644
                  BalloonPlace::Floating => page.rect.right() + gap,
              };
              preferred.min(room.right() - width).max(room.left())
-@@ -210,9 +206,8 @@ impl<'a> CommentBalloons<'a> {
-                 let rect = Rect::from_min_size(Pos2::new(x_of(page), anchor.y.max(floor)), vec2(width, height));
+@@ -228,9 +224,8 @@ impl<'a> CommentBalloons<'a> {
                  stacked = Some((page.page, rect.bottom()));
+                 placed.push(rect);
                  // A card over the page's edge has no solid stretch: the dashed one runs to the card.
 -                let (edge, attach) =
 -                    if rtl { (page.rect.left().max(rect.right()), rect.right()) } else { (page.rect.right().min(rect.left()), rect.left()) };
@@ -44,10 +44,10 @@ index 34f5ab4002..be1f8aff18 100644
              }
              // The leaders go first so the cards, shown after, sit above them for hits.
 diff --git a/crates/review/tests/it/balloons.rs b/crates/review/tests/it/balloons.rs
-index fd70d2bbf4..6226622834 100644
+index 68dd7f6f..91e84549 100644
 --- a/crates/review/tests/it/balloons.rs
 +++ b/crates/review/tests/it/balloons.rs
-@@ -311,4 +311,6 @@ fn balloons_stack_without_overlap_clip_long_bodies_and_keep_the_next_card_in_vie
+@@ -375,4 +375,6 @@ fn balloons_stack_without_overlap_clip_long_bodies_and_keep_the_next_card_in_vie
      let card = rtl.card(1);
      let body = rtl.fixture.texts().iter().find(|text| text.text == "الهامش ضيق").expect("the right-to-left body").clone();
      assert!(body.rect.max.x >= card.max.x - pad - 0.5, "a right-to-left card's text starts at its right edge: {:?} in {card:?}", body.rect);

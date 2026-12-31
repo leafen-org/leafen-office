@@ -1,5 +1,5 @@
 diff --git a/crates/pages/src/layout.rs b/crates/pages/src/layout.rs
-index 1189ba99fc..9637ab80dc 100644
+index 1ba0a94f..a125a010 100644
 --- a/crates/pages/src/layout.rs
 +++ b/crates/pages/src/layout.rs
 @@ -105,15 +105,17 @@ pub struct LayoutOptions {
@@ -42,10 +42,10 @@ index 1189ba99fc..9637ab80dc 100644
              content_w = (row_w + 2.0 * gap).max(vw);
              for row in shown.chunks(columns).zip(dims.chunks(columns)) {
 diff --git a/crates/pages/src/layout_tests.rs b/crates/pages/src/layout_tests.rs
-index 71055b46c7..507d7a76cf 100644
+index 6cb918c7..ef437c5b 100644
 --- a/crates/pages/src/layout_tests.rs
 +++ b/crates/pages/src/layout_tests.rs
-@@ -77,3 +77,15 @@ fn a_page_fit_two_up_row_fits_the_spread_with_and_without_a_cover() {
+@@ -132,3 +132,15 @@ fn continuous_fit_shows_one_whole_page_without_the_next() {
  }
  
  // Every zoom the view offers lays out as shown: 6400 % is not cut to a smaller scale.

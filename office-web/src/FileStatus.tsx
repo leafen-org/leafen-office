@@ -8,10 +8,10 @@ import { ask, isAsked, isHere, onlyReadHere, readOffline, useOffline } from "@le
 import { t, type MessageKey } from "./i18n";
 import { SavedIcon } from "./menus/icons";
 import { ownPlaceLink } from "@leafen/shared-web/ownPlaces";
-import { sidesOf } from "@leafen/shared-web/readingSides";
 import { FailureButton, useOwnerLetter } from "./OwnerLetter";
-import type { SaveFailure } from "./saveFailure";
+import { saidOfFailure, type SaveFailure } from "./saveFailure";
 import type { SaveState } from "./saves";
+import { underHead } from "./underHead";
 
 /** `away`: what is saved is on this device, the drive not reached (offline.ts). `readOnly`: nothing here is kept, the page only reads. */
 export type FileState = SaveState | "away" | "readOnly";
@@ -98,13 +98,13 @@ function StatusCard({ fileId, state, failing, owner, keeps, edits, at, opener, o
   const said: MessageKey = kept === "coming" ? "status.comingWhat"
     : kept === "here" ? (edits && !onlyReadHere(fileId) ? "status.hereWhat" : "status.hereRead")
       : !offline.possible ? "offline.notPossible" : edits ? "status.notHereWhat" : "status.notHereRead";
-  const insetInlineStart = Math.max(8, Math.min(sidesOf(at).start, window.innerWidth - 338));
+  const insetInlineStart = underHead(at, 330);
   return (
     <div className="status-card" ref={card} role="dialog" aria-label={t("status.check")} tabIndex={-1} style={{ insetInlineStart, top: at.bottom }}>
       <h2><Mark size={20} /> {t(state === "saved" ? "status.allSaved" : words[state])}</h2>
       {failing && (
         <div className="status-offline">
-          <p>{t(failing.why, { name: failing.who ?? "" })}</p>
+          <p>{saidOfFailure(failing)}</p>
           <FailureButton failing={failing} className="pill primary" onLetter={onLetter} />
         </div>
       )}

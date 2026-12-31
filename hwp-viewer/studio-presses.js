@@ -143,6 +143,45 @@
     input.cursor.resetPreferredX();
   };
 
+  // The words picked over the file's pages while the studio was still coming are picked here (the bridge): a press by their
+  // first letter has just put the caret there, and the drag goes on from it. The studio takes a drag only as it next draws:
+  // as it opens that came once the button was up, and nothing was picked, so it takes each at once (`dragged`).
+  // `are` tells whether they are what is chosen then. The pages and the studio draw a line's letters a hair's breadth
+  // apart, and an end may be a letter or two off: it goes to where the words say.
+  const pickedOff = 2, squeezed = (text) => String(text ?? "").replace(/[\s\u00AD\u200B\uFFFC]+/gu, "");
+  window.leafenPicks = () => {
+    const input = services()?.getInputHandler();
+    if (!input) return null;
+    const { at, go } = textOf(input), first = at();
+    const beside = (place, letters) => {
+      go(place);
+      for (let one = 0; one < Math.abs(letters); one += 1) input.cursor.moveHorizontal(Math.sign(letters));
+      return at();
+    };
+    return {
+      dragged: () => input.isDragging && input.updateTextSelectionDragFromPointer(),
+      are: (words) => {
+        const wanted = squeezed(words), chosen = () => squeezed(window.leafenChosen?.()), last = at();
+        if (!wanted || chosen() === wanted) return Boolean(wanted);
+        // From one cell to another the studio has the cells chosen, which the pages don't.
+        if (input.cursor.isInCellSelectionMode()) return false;
+        for (const off of [0, -1, 1, -pickedOff, pickedOff]) {
+          const from = beside(first, off);
+          for (let to = last, tries = 0; tries <= 2 * pickedOff; tries += 1) {
+            choose(input, from, to);
+            const now = chosen();
+            if (now === wanted) return (input.updateCaretDuringDrag(), true);
+            // Short of them, or past them.
+            const way = wanted.startsWith(now) ? 1 : now.startsWith(wanted) ? -1 : 0;
+            if (!way) break;
+            to = beside(to, way);
+          }
+        }
+        return false;
+      },
+    };
+  };
+
   // What is chosen goes on from while the button is down, and whether by paragraphs.
   let held = null;
   const watched = new WeakSet();

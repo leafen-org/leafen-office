@@ -10,7 +10,7 @@ import type { EngineControl } from "../engine";
 import type { MessageKey } from "../i18n";
 import { whyNot } from "../protectedSheet";
 import { keysWait, tellPaste } from "../held";
-import { carriedLast, carriedOf, markIn, pasteCarried, printOf, turned, type CopiedCells, type Special } from "./carriedCells";
+import { carriedLast, carriedOf, givenWay, markIn, pasteCarried, printOf, turned, type CopiedCells, type Special } from "./carriedCells";
 import { wordless } from "./clipboardKeys";
 import { pressed } from "./keys";
 import { copiedSoon } from "./ontoClipboard";
@@ -43,10 +43,12 @@ export function cellPasting({ control, run, region, tell }: {
   tell: (said: MessageKey) => void;
 }): CellPasting {
   // The engine's own last copy, and whether the person was elsewhere since, where something else may have been copied.
-  let own: { mark: string; words: string } | null = null;
+  let last: { mark: string; words: string; given: number } | null = null;
   let away = false;
   const objects = objectPasting(control, tell);
-  const isOwn = (html: string, text: string) => own !== null && (markIn(html) ? own.mark === markIn(html) : own.words === printOf(text));
+  // Another workbook's cells copied since, it has them no more (carriedCells.ts).
+  const own = () => (last?.given === givenWay() ? last : null);
+  const isOwn = (html: string, text: string) => own() !== null && (markIn(html) ? own()!.mark === markIn(html) : own()!.words === printOf(text));
 
   const words = async (html: string, text: string, special?: Special) => {
     const record = copiedCells();
@@ -57,7 +59,7 @@ export function cellPasting({ control, run, region, tell }: {
   };
   const carried = async (cells: Parameters<typeof pasteCarried>[1], special?: Special) => {
     // The engine's own copy gives way to these.
-    own = null;
+    last = null;
     return pasteCarried(control.under, cells, special).catch((error: unknown) => tell(whyNot(error)));
   };
   const paste = async (data: DataTransfer, special?: Special) => {
@@ -74,25 +76,25 @@ export function cellPasting({ control, run, region, tell }: {
     if (soon) await soon;
     // A chart or a picture copied last is pasted whole, and with one chosen nothing goes into the cell behind it.
     if (await objects.paste("", !away && objects.isLast() ? wordless : "", !away)) return undefined;
-    if (own && !away) return run("edit.pasteSpecial", wanted);
+    if (own() && !away) return run("edit.pasteSpecial", wanted);
     const held = await readPaste();
     if (held) return paste(held, wanted);
     // The clipboard isn't the page's to read: the last cells copied in any workbook here are known all the same.
     const cells = carriedLast();
-    if (cells && cells.mark !== own?.mark) return (await control.takes("edit.pasteSpecial", wanted)) ? carried(cells, wanted) : tell("menu.protectedSheet");
-    return own ? run("edit.pasteSpecial", wanted) : tell("menu.pasteByKeys");
+    if (cells && cells.mark !== own()?.mark) return (await control.takes("edit.pasteSpecial", wanted)) ? carried(cells, wanted) : tell("menu.protectedSheet");
+    return own() ? run("edit.pasteSpecial", wanted) : tell("menu.pasteByKeys");
   };
 
   return {
     copied: ({ html, text }) => {
       if (!text) return;
-      own = { mark: markIn(html), words: printOf(text) };
+      last = { mark: markIn(html), words: printOf(text), given: givenWay() };
       away = false;
       objects.over();
     },
     object: async (object, cut) => {
       const made = await objects.copied(object, cut);
-      if (made.html) [own, away] = [null, false];
+      if (made.html) [last, away] = [null, false];
       return made;
     },
     paste,

@@ -15,10 +15,9 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { typeAtCaret } from './build-rhwp-caret.mjs'
-import { measureAtRest } from './build-rhwp-typing.mjs'
 import { buildWasm, raised } from './build-rhwp-wasm.mjs'
 
-const version = '0.9.2'
+const version = '0.9.3'
 const here = dirname(fileURLToPath(import.meta.url))
 const app = resolve(here, 'ui/vendor')
 const work = resolve(process.argv[2] ?? '')
@@ -217,7 +216,6 @@ patch(fontLoader, 'if (!resource || !loadedFontFaceKeys.has(fontFaceKey(f))) ret
 // What is typed or pasted goes in where the caret is beside a picture or an
 // equation in the text.
 typeAtCaret(studio, patch)
-measureAtRest(studio, patch)
 withoutPackages(studio, leftOut)
 run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], studio)
 writeFileSync(join(studio, 'leafen.vite.config.ts'), `import original from './vite.config';
@@ -257,20 +255,22 @@ for (const font of fonts) cpSync(join(dist, 'fonts', `${font}.woff2`), join(targ
 cpSync(join(source, 'assets/fonts/FONTS.md'), join(target, 'fonts/FONTS.md'))
 cpSync(join(source, 'assets/fonts/SourceHanSerifK-OFL.txt'), join(target, 'fonts/LICENSE-OFL-1.1.txt'))
 // Leafen's formula font with its license, made from the tag's Latin Modern Math (formula-font/build-formula-font.py).
-for (const file of ['LeafenFormula.woff2', 'LICENSE-GUST.txt', 'MANIFEST-LeafenFormula.txt']) cpSync(join(here, 'formula-font', file), join(target, 'fonts', file))
+for (const file of ['LeafenFormula.woff2', 'LeafenFormula-letters.otf', 'LICENSE-GUST.txt', 'MANIFEST-LeafenFormula.txt']) cpSync(join(here, 'formula-font', file), join(target, 'fonts', file))
 // The bridge first, so the studio takes the app's handshake in a frame with no origin; then what
 // draws a formula's letters (studio-formulas.js), the bold faces and those chosen later
 // (studio-fonts.js), what the office's menus, drawn over the studio in place of its own, ask of
 // it (studio-menus.js), which of its commands do something where the caret is (studio-lines.js),
-// each change of the document counted (studio-changes.js), where the keys go after something is
-// drawn (studio-drawn.js), what presses choose (studio-presses.js), what is done to a picture
-// (studio-pictures.js), and to a table's cells chosen at once (studio-cells.js), where a link
-// leads and the links the engine refuses (studio-links.js). What drags the words chosen elsewhere
-// (studio-drags.js) isn't among them yet (../office-editor/README.md).
+// each change of the document counted (studio-changes.js), what presses choose
+// (studio-presses.js), what is done to the words chosen in a note (studio-notes.js) and to a
+// protected cell (studio-protected.js), what is chosen dragged elsewhere (studio-drags.js), what
+// is done to a picture (studio-pictures.js), and to a table's cells chosen at once
+// (studio-cells.js), where a link leads and the links the engine refuses (studio-links.js).
 // Before them all the clipboard of a file kept in its page, which hears the keys from the first
-// (../../shared-web/src/keptClipboard.js).
-const scripts = ['clipboard', 'bridge', 'formulas', 'fonts', 'menus', 'lines', 'changes', 'drawn', 'presses', 'pictures', 'cells', 'links']
-for (const script of scripts) cpSync(script === 'clipboard' ? join(here, '../../shared-web/src/keptClipboard.js') : join(here, `studio-${script}.js`), join(target, `leafen-${script}.js`))
+// (../../shared-web/src/keptClipboard.js), and what has a photo upright before the studio takes it
+// (../../shared-web/src/uprightPicture.js).
+const shared = { clipboard: 'keptClipboard', upright: 'uprightPicture' }
+const scripts = ['clipboard', 'upright', 'bridge', 'formulas', 'fonts', 'menus', 'lines', 'changes', 'presses', 'notes', 'protected', 'drags', 'pictures', 'cells', 'links']
+for (const script of scripts) cpSync(shared[script] ? join(here, `../../shared-web/src/${shared[script]}.js`) : join(here, `studio-${script}.js`), join(target, `leafen-${script}.js`))
 const page = join(target, 'index.html')
 writeFileSync(page, readFileSync(page, 'utf8').replace('<head>\n', `<head>\n${scripts.map((script) => `  <script src="./leafen-${script}.js"></script>\n`).join('')}`))
 cpSync(join(source, 'LICENSE'), join(target, 'LICENSE'))
@@ -328,9 +328,11 @@ blank.createBlankDocument()
 const templates = resolve(app, '../../templates')
 mkdirSync(templates, { recursive: true })
 writeFileSync(join(templates, 'blank.hwpx'), blank.exportHwpx())
+// The office's Hangul templates are that blank document with their words and looks added: made again of this one.
+run(process.execPath, [resolve(here, '../office-web/scripts/templates/make.mjs'), 'hwp'], here)
 // The WebAssembly is kept zstd-compressed, named as it with .zst after it, as the Office Editor keeps its engines'
 // (internal/keptzstd): the server answers its name from it — the bytes kept to a browser that takes zstd, the module
-// unpacked to another —, 8.2 MB of its 29.1 MB where gzip makes 12.3 (0.9.2). Level 19, a window of 8 MB, the
+// unpacked to another —, 8.6 MB of its 30.3 MB where gzip makes 11.5 (0.9.3). Level 19, a window of 8 MB, the
 // most a browser takes, its size and a checksum named; the bytes it unpacks to are the module's.
 const module = join(target, 'assets/rhwp_bg.wasm')
 const bytes = readFileSync(module)

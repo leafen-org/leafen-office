@@ -5,6 +5,8 @@
 // on too, and the keys a slideshow takes: as the page opens, before anything is pressed, since a presenter's remote is
 // keys and no pointer. In another site's page they are its once it is pressed or gone into: none come to its frame before.
 import { fieldEnter } from "@leafen/shared-web/fieldKeyBoundary";
+import { drawnListPick } from "@leafen/shared-web/listPick";
+import { bringsBar, restsFor } from "./barRests";
 import { t } from "./i18n";
 import { windowOver } from "./keysBack";
 import { goesBack, goesOn, openSlides, pressGoesOn, standsWhereShown } from "./readingShow";
@@ -25,23 +27,22 @@ export function playingOf(search: string): Playing {
 // Its glyph names one that points along the reading direction, which turns over with the screen (readingSides.css).
 const mark = (path: string, glyph = "") => `<svg${glyph && ` data-leafen-icon-glyph="${glyph}"`} viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`;
 const marks = {
+  list: mark("M7 9.5h10L12 15z"),
   back: mark("M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z", "caret-left"), on: mark("M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z", "caret-right"),
   play: mark("M8 5v14l11-7z"), stop: mark("M6 19h4V5H6zM14 5v14h4V5z"), whole: mark("M5 5h6v2H7v4H5zM13 5h6v6h-2V7h-4zM5 13h2v4h4v2H5zM17 13h2v6h-6v-2h4z"),
 };
 
-/** How long the bar stays over the whole screen once the pointer rests, in milliseconds: as long as a page's presentation's does. */
-const RESTS = 2000;
-
-/** Over the whole screen the slide has all of it, and the bar shows at its foot as it opens and as the pointer moves, till it rests; one the pointer or the keys are on stays. */
+/** Over the whole screen the slide has all of it, and the bar shows at its foot as it opens and as the pointer moves there, till it rests (barRests.ts); one the pointer or the keys are on stays. */
 function restsWhole(into: HTMLElement, bar: HTMLElement): void {
   let timer = 0;
   const show = () => {
     window.clearTimeout(timer);
     delete into.dataset.resting;
     if (document.fullscreenElement !== into) return;
-    timer = window.setTimeout(() => (bar.matches(":hover") || bar.querySelector(":focus-visible") ? show() : (into.dataset.resting = "")), RESTS);
+    timer = window.setTimeout(() => (bar.matches(":hover") || bar.querySelector(":focus-visible") ? show() : (into.dataset.resting = "")), restsFor);
   };
-  for (const moved of ["fullscreenchange", "pointermove", "pointerdown", "focusin"]) into.addEventListener(moved, show);
+  for (const came of ["fullscreenchange", "focusin"]) into.addEventListener(came, show);
+  for (const moved of ["pointermove", "pointerdown"] as const) into.addEventListener(moved, (event) => bringsBar(event, into) && show());
 }
 
 /** Draws the player in `into`, from slide `from` (0 the first); settles once its first slide is drawn. */
@@ -59,7 +60,7 @@ export async function playPublished(base: string, bytes: Uint8Array, into: HTMLE
     made.addEventListener("click", act);
     return made;
   };
-  const list = document.createElement("select");
+  const { whole: slides, list } = drawnListPick(marks.list);
   list.setAttribute("aria-label", t("published.slide"));
   into.tabIndex = 0;
   into.setAttribute("role", "region");
@@ -116,7 +117,7 @@ export async function playPublished(base: string, bytes: Uint8Array, into: HTMLE
   const whole = button(t("published.whole"), marks.whole, () => void (document.fullscreenElement ? document.exitFullscreen() : into.requestFullscreen?.())?.catch(() => undefined));
   for (let n = 0; n < count; n++) list.append(new Option(t("published.slideOf", { at: n + 1, count }), String(n)));
   list.addEventListener("change", () => go(Number(list.value)));
-  bar.append(back, run, on, list, whole);
+  bar.append(back, run, on, slides, whole);
   room.addEventListener("click", (event) => pressGoesOn(event) && forward());
   // Drawn again at its size as the window or the whole screen gives it another room.
   let wide = stage.clientWidth;

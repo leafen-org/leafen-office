@@ -39,6 +39,7 @@ import { refusalOf, Said, saidOf } from "./refusals";
 import { downloadedAs } from "./download";
 import { goesOpen, openedByPassword } from "./goesOut";
 import { useKeptIn } from "./keptIn";
+import { numberedFormats } from "./numberedFormats";
 import { engineBase } from "./packages";
 import { officeFile } from "./shutFiles";
 import { giveFileLocale } from "./sheetFileLocale";
@@ -148,7 +149,7 @@ export function useFilePage({
           const [{ odsOf }, { leftSaid }, base] = await Promise.all([import("./ods/odsOf"), import("./ods/odsSaid"), engineBase()]);
           // One a password keeps shut is made of what this page opened by it.
           const book = await officeFile(base ?? "", "xlsx", bytes).catch((error: unknown) => Promise.reject((error as Error).name === "FileShut" ? new Said(t("sealed.openFirst")) : error));
-          const made = await odsOf(book.bytes);
+          const made = await odsOf(book.bytes, await numberedFormats(base));
           if (!made) throw new Said(t("ods.notMade"));
           if (!(await download(made.bytes, downloadedAs(name, "ods")))) return;
           // That it goes without the password it was opened by was told before it went.

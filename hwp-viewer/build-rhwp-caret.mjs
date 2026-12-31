@@ -10,35 +10,28 @@
 // a paragraph none; right after a picture or an equation it takes that out. An
 // equation put in leaves the caret after it, as a picture does. build-rhwp.mjs
 // runs it.
-import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-
-// Every one of them, where the same line stands at more than one place.
-function patchAll(file, from, to) {
-  const text = readFileSync(file, 'utf8')
-  if (!text.includes(from) && !text.includes(to)) throw new Error(`${file} no longer holds ${JSON.stringify(from)}: carry Leafen's change over by hand`)
-  writeFileSync(file, text.replaceAll(from, to))
-}
 
 /** `patch` replaces one piece of a source file, and stops when it isn't there. */
 export function typeAtCaret(studio, patch) {
   cpSync(join(here, 'studio-caret.ts'), join(studio, 'src/engine/leafen-caret.ts'))
   const typing = join(studio, 'src/engine/command.ts')
   patch(typing, "import type { RollbackOutcome } from '../core/command-error';\n",
-    "import type { RollbackOutcome } from '../core/command-error';\nimport { besideObject, caretLength, deleteChosen, holdsPicture, inLetters, insertBesideObject, lettersBefore } from './leafen-caret';\n")
+    "import type { RollbackOutcome } from '../core/command-error';\nimport { besideObject, caretLength, holdsPicture, inLetters, insertBesideObject } from './leafen-caret';\n")
   const effectsOf = (name, more) => `export function ${name}(\n  wasm: WasmBridge,\n  pos: DocumentPosition,\n${more}  text: string,\n): TextMutationEffects {\n`
   patch(typing, effectsOf('insertTextWithMutationEffects', ''), `${effectsOf('insertTextWithMutationEffects', '')}  if (text && besideObject(wasm, pos)) {
     insertBesideObject(wasm, pos, text);
     return IMMEDIATE_TEXT_MUTATION_EFFECTS;
   }
-  if (!isNestedCell(pos)) pos = inLetters(wasm, pos);
+  if (!isCell(pos)) pos = inLetters(wasm, pos);
 `)
   const replaces = effectsOf('replaceTextWithMutationEffects', '  deleteCount: number,\n')
   patch(typing, replaces, `${replaces}  const caret = pos;
-  if (!isNestedCell(pos)) pos = inLetters(wasm, pos);
+  if (!isCell(pos)) pos = inLetters(wasm, pos);
   const pictured = holdsPicture(wasm, caret);
   if (deleteCount > 0 && (pictured || besideObject(wasm, caret))) {
     // Behind the letters it takes the place of, which stand by the object already, the place is one in letters.
@@ -57,20 +50,19 @@ export function typeAtCaret(studio, patch) {
   for (const [count, text] of [['0', 'text'], ['count', "''"]]) patch(typing, `  } else if (${quick(count, text)}`, `  } else if (!holdsPicture(wasm, pos) && ${quick(count, text)}`)
   patch(typing, '  if (text.length > 0) effects.add(insertTextWithMutationEffects(wasm, pos, text));\n',
     '  if (text.length > 0) effects.add(insertTextWithMutationEffects(wasm, caret, text));\n')
-  patch(typing, '      applyCharShapeModsToRange(wasm, this.position, this.position.charOffset, after.charOffset, this.charFormat);\n',
-    `      const from = inLetters(wasm, this.position).charOffset;
-      applyCharShapeModsToRange(wasm, this.position, from, from + charCount(this.text), this.charFormat);
+  // Between two objects the studio's own way at a caret puts it past both.
+  patch(typing, '        wasm.insertTextLogical(this.position.sectionIndex, this.position.paragraphIndex, this.position.charOffset, this.text);\n',
+    `        if (besideObject(wasm, this.position)) insertBesideObject(wasm, this.position, this.text);
+        else wasm.insertTextLogical(this.position.sectionIndex, this.position.paragraphIndex, this.position.charOffset, this.text);
 `)
-  patch(typing, `    const position = isCell(this.position) ? this.position : {
-      ...this.position,
-      charOffset: Math.min(
+  // What an input method ended is told of and not done again: its place is told in letters as it is undone, too.
+  patch(typing, `      charOffset: this.bodyLogical
+        ? wasm.logicalToTextOffset(this.position.sectionIndex, this.position.paragraphIndex, this.position.charOffset)
+        : Math.min(
         this.position.charOffset,
         wasm.getParagraphLength(this.position.sectionIndex, this.position.paragraphIndex) - charCount(this.text),
       ),
-    };
-`, '    const position = isNestedCell(this.position) ? this.position : inLetters(wasm, this.position);\n')
-  patch(typing, '    if (this.replacedText) doInsertTextImmediate(wasm, this.position, this.replacedText);\n',
-    '    if (this.replacedText) doInsertTextImmediate(wasm, position, this.replacedText);\n')
+`, '      charOffset: inLetters(wasm, this.position).charOffset,\n')
   for (const letter of ["'\\n'", "'\\t'"]) {
     const does = (put, at) => `    ${put}(wasm, this.position, ${letter});
     const newPos = { ...this.position, charOffset: this.position.charOffset + 1 };
@@ -81,34 +73,12 @@ export function typeAtCaret(studio, patch) {
     doDeleteTextImmediate(wasm, ${at}, 1);
 `
     patch(typing, does('doInsertTextImmediate', 'this.position'),
-      does('insertTextWithMutationEffects', 'isNestedCell(this.position) ? this.position : inLetters(wasm, this.position)'))
+      does('insertTextWithMutationEffects', 'isCell(this.position) ? this.position : inLetters(wasm, this.position)'))
   }
-  // Backspace and Delete: the letter, by its place in letters; and what is chosen, with the objects among it.
-  patch(typing, '      this.deletedText = doGetTextRange(wasm, this.position, this.count);\n    }\n', '      this.deletedText = doGetTextRange(wasm, at, this.count);\n    }\n')
-  patch(typing, '    // 삭제 전 텍스트 보존\n    if (!this.deletedText) {', '    // 삭제 전 텍스트 보존\n    const at = isNestedCell(this.position) ? this.position : inLetters(wasm, this.position);\n    if (!this.deletedText) {')
-  patch(typing, '      const start = this.position.charOffset;\n      const end = start + this.count;\n      const context',
-    '      const start = lettersBefore(wasm, this.position);\n      const end = start + this.count;\n      const context')
-  patch(typing, '        || touchesMemoAnchor(wasm.getMemoAnchors(), target, start, end)) {', '        || besideObject(wasm, this.position)\n        || touchesMemoAnchor(wasm.getMemoAnchors(), target, start, end)) {')
-  patch(typing, 'deleteTextWithMutationEffects(wasm, this.position, this.count);', 'deleteTextWithMutationEffects(wasm, at, this.count);')
-  patch(typing, '      doInsertTextImmediate(wasm, this.position, this.deletedText);\n',
-    '      doInsertTextImmediate(wasm, isNestedCell(this.position) ? this.position : inLetters(wasm, this.position), this.deletedText);\n')
-  patch(typing, `        wasm.deleteRangeInCellByPath(
-          start.sectionIndex, start.parentParaIndex!, cellPathJson(start),
-          cellParaIndexOf(start), start.charOffset, cellParaIndexOf(end), end.charOffset,
-        );
-`, '        deleteChosen(wasm, start, end);\n')
-  patch(typing, `          wasm.deleteRange(
-            start.sectionIndex, start.paragraphIndex, start.charOffset,
-            end.paragraphIndex, end.charOffset,
-          );
-`, '          deleteChosen(wasm, start, end);\n')
-  patch(typing, '          || start.charOffset > startLength || end.charOffset > endLength) {', '          || lettersBefore(wasm, start) > startLength || lettersBefore(wasm, end) > endLength) {')
   // A paragraph joined to the one before: where they met, for the caret and for undoing it.
   patch(typing, '    this.mergePointOffset = wasm.getParagraphLength(sec, para - 1);\n', '    this.mergePointOffset = wasm.getLogicalLength(sec, para - 1);\n')
   patch(typing, '    const result = JSON.parse(isNestedCell(pos)\n      ? wasm.mergeParagraphInCellByPath', '    const met = caretLength(wasm, cellParagraphPosition(pos, cpi - 1, 0));\n    const result = JSON.parse(isNestedCell(pos)\n      ? wasm.mergeParagraphInCellByPath')
   patch(typing, '    this.mergePointOffset = result.charOffset;\n', '    this.mergePointOffset = met;\n')
-  // The looks of what is chosen, and those the toolbar tells of it.
-  patch(typing, '      const from = p === first ? start.charOffset : 0;\n      let to = end.charOffset;\n', '      const from = p === first ? lettersBefore(wasm, start) : 0;\n      let to = lettersBefore(wasm, end);\n')
   const link = join(studio, 'src/engine/input-handler-hyperlink-delete.ts')
   patch(link, "import { showToast } from '@/ui/toast';\n", "import { showToast } from '@/ui/toast';\nimport { atLetters, letterAt } from './leafen-caret';\n")
   patch(link, "  const deleteOffset = pos.charOffset - (direction === 'backward' ? 1 : 0);\n",
@@ -130,9 +100,9 @@ export function typeAtCaret(studio, patch) {
 `
   for (const length of [`    const pathJson = useCellPath ? JSON.stringify(pos.cellPath) : '';
     const paraLen = useCellPath
-      ? this.wasm.getCellParagraphLengthByPath(sec, ppi, pathJson)
-      : this.wasm.getCellParagraphLength(sec, ppi, ci, cei, cpi);
-`, "    if (tryDeleteBodyFootnoteAtCursor.call(this, pos, 'forward')) return;\n    const paraLen = this.wasm.getParagraphLength(sec, para);\n"]) {
+      ? this.wasm.getCellParagraphLengthByPath(sec, ppi, pathJson, true)
+      : this.wasm.getCellParagraphLength(sec, ppi, ci, cei, cpi, true);
+`, "    if (tryDeleteBodyFootnoteAtCursor.call(this, pos, 'forward')) return;\n    const paraLen = this.wasm.getParagraphLength(sec, para, true);\n"]) {
     patch(written, `${length}${ends}`, `${length.replace(/    const paraLen[^;]*;\n/u, '')}    const command = deletionAt(this.wasm, pos, 'forward');
     if (command) {
       if (command !== 'left') this.executeOperation({ kind: 'command', command });
@@ -162,9 +132,7 @@ export function typeAtCaret(studio, patch) {
     '    let offset = letters.charOffset;\n    let logical = inBody ? pos.charOffset : 0;\n')
   patch(written, 'this.canDeleteTextInFormMode?.(pos, offset - pos.charOffset)', 'this.canDeleteTextInFormMode?.(letters, offset - letters.charOffset)')
   const handler = join(studio, 'src/engine/input-handler.ts')
-  patch(handler, "import * as _text from './input-handler-text';\n", "import * as _text from './input-handler-text';\nimport { copiedObject, inLetters, lettersBefore } from './leafen-caret';\n")
-  patch(handler, '      const from = p === first ? start.charOffset : 0;\n      const to = p === last\n        ? end.charOffset\n',
-    '      const from = p === first ? lettersBefore(this.wasm, start) : 0;\n      const to = p === last\n        ? lettersBefore(this.wasm, end)\n')
+  patch(handler, "import * as _text from './input-handler-text';\n", "import * as _text from './input-handler-text';\nimport { copiedObject, inLetters } from './leafen-caret';\n")
   patch(handler, `    const textAnchor = this.compositionBodyLogical ? {
       ...anchor,
       charOffset: this.wasm.logicalToTextOffset(anchor.sectionIndex, anchor.paragraphIndex, anchor.charOffset),
@@ -172,7 +140,7 @@ export function typeAtCaret(studio, patch) {
 `, '    const textAnchor = this.cursor.isInHeaderFooter() || this.cursor.isInFootnote() ? anchor : inLetters(this.wasm, anchor);\n')
   const pasting = join(studio, 'src/engine/input-handler-keyboard.ts')
   patch(pasting, "import { emitHeaderFooterModeChanged } from './header-footer-mode';\n",
-    "import { emitHeaderFooterModeChanged } from './header-footer-mode';\nimport { copiedObject, copiedText, copyChosen, inLetters, pasteAtCaret, pasteCopied, pastesByCaret, pastObject } from './leafen-caret';\n")
+    "import { emitHeaderFooterModeChanged } from './header-footer-mode';\nimport { copiedObject, copiedText, pasteAtCaret, pasteCopied, pastesByCaret, pastObject } from './leafen-caret';\n")
   patch(pasting, '      if (isNestedCellPosition(p)) {\n        result = wasm.pasteInternalInCellByPath(',
     '      if (pastesByCaret(wasm, p)) {\n        result = pasteAtCaret(wasm, p);\n      } else if (isNestedCellPosition(p)) {\n        result = wasm.pasteInternalInCellByPath(')
   patch(pasting, '      if (isNestedCellPosition(p)) {\n        result = wasm.pasteHtmlInCellByPath(',
@@ -182,24 +150,10 @@ export function typeAtCaret(studio, patch) {
   patch(pasting, '        const result = wasm.pasteControl(p.sectionIndex', '        const whole = pasteCopied(wasm, p);\n        if (whole) return whole;\n        const result = wasm.pasteControl(p.sectionIndex')
   const picked = '= this.wasm.copyControl(ref.sec, ref.ppi, ref.ci, cellPathJson);\n'
   patch(pasting, picked, `${picked}        copiedObject(this.wasm, ref);\n`)
-  patch(pasting, "    if (JSON.parse(result).ok !== true) return false;\n\n    // 시스템", "    if (JSON.parse(result).ok !== true) return false;\n    copiedText(this.wasm, start, end);\n\n    // 시스템")
+  patch(pasting, "    if (copied.ok !== true) return false;\n\n    // 시스템", "    if (copied.ok !== true) return false;\n    copiedText(this.wasm, start, end);\n\n    // 시스템")
   patch(handler, picked, `${picked}          copiedObject(this.wasm, ref);\n`)
   const table = '            ref.sec, ref.ppi, target.controlIndex, target.ownerCellPathJson,\n          );\n          if (JSON.parse(result)'
   patch(handler, table, table.replace('          if', "          copiedObject(this.wasm, { ...ref, ci: target.controlIndex, type: 'table' });\n          if"))
-  // Copy and Cut: what is chosen, by the caret's places; as HTML, which the engine tells in letters, by those.
-  patch(pasting, '    let result: string;\n    if (isNestedCellPosition(start)) {\n      result = this.wasm.copySelectionInCellByPath(',
-    '    let result: string;\n    const chosen = copyChosen(this.wasm, start, end);\n    if (chosen !== null) {\n      result = chosen;\n    } else if (isNestedCellPosition(start)) {\n      result = this.wasm.copySelectionInCellByPath(')
-  patch(pasting, "      let html = '';\n      try {\n        if (isNestedCellPosition(start)) {\n          html = this.wasm.exportSelection",
-    "      let html = '';\n      try {\n        const [from, to] = [inLetters(this.wasm, start), inLetters(this.wasm, end)];\n        if (isNestedCellPosition(start)) {\n          html = this.wasm.exportSelection")
-  for (const [says, from, to] of [['exportSelectionInCellHtmlByPath', 'cellParaIndexOf(start)', 'cellParaIndexOf(end)'], ['exportSelectionInCellHtml', 'start.cellParaIndex!', 'end.cellParaIndex!'], ['exportSelectionHtml', 'start.paragraphIndex', 'end.paragraphIndex']]) {
-    const before = {
-      exportSelectionInCellHtmlByPath: '            start.sectionIndex, start.parentParaIndex!, JSON.stringify(start.cellPath),\n',
-      exportSelectionInCellHtml: '            start.sectionIndex, start.parentParaIndex, start.controlIndex!, start.cellIndex!,\n',
-      exportSelectionHtml: '            start.sectionIndex,\n',
-    }[says]
-    const at = (a, b) => `          html = this.wasm.${says}(\n${before}            ${from}, ${a}.charOffset,\n            ${to}, ${b}.charOffset,\n`
-    patch(pasting, at('start', 'end'), at('from', 'to'))
-  }
   // Find goes on from the caret, and shows what it found, whose places the engine tells in letters.
   const finding = join(studio, 'src/ui/find-dialog.ts')
   patch(finding, 'export function navigateToSearchHit(', "import { foundBetween, lettersBefore, replaceEverywhere, replaceFound } from '@/engine/leafen-caret';\n\nexport function navigateToSearchHit(")
@@ -213,19 +167,10 @@ export function typeAtCaret(studio, patch) {
     '    const applyReplace = (wasm: typeof this.services.wasm): ReplaceResult => {\n      if (replaceFound(wasm, hit, hit.length!, newText)) return { ok: true };\n')
   patch(finding, '        result = wasm.replaceAll(query, newText, this.caseSensitiveCheck.checked);\n',
     '        result = replaceEverywhere(wasm, query, newText, this.caseSensitiveCheck.checked);\n')
-  // The caret's own ways: to a paragraph's end, by words, and the block that grows (F3, Select all).
+  // The caret's own ways by words, and the word and the sentence of the block that grows (F3).
   const moving = join(studio, 'src/engine/cursor.ts')
   patch(moving, "import { cellAxisPath, cellPathForEdit, type FocusedCellCursorGeometry } from './command';\n",
-    "import { cellAxisPath, cellPathForEdit, type FocusedCellCursorGeometry } from './command';\nimport { atLetters, caretLength, lettersBefore } from './leafen-caret';\n")
-  patch(moving, `    const getParaLen = (paraIdx: number): number => {
-      if (useCellPath) {
-        const path = cellPath!;
-        const p = path.map((e, i) => i < path.length - 1 ? e : { ...e, cellParaIndex: paraIdx });
-        return this.wasm.getCellParagraphLengthByPath(sec, ppi!, JSON.stringify(p));
-      }
-      return this.wasm.getCellParagraphLength(sec, ppi!, ci!, cei!, paraIdx);
-    };
-`, '    const getParaLen = (paraIdx: number): number => caretLength(this.wasm, updateCellParaInPath(paraIdx));\n')
+    "import { cellAxisPath, cellPathForEdit, type FocusedCellCursorGeometry } from './command';\nimport { atLetters, lettersBefore } from './leafen-caret';\n")
   patch(moving, '      const paraLen = this.wasm.getParagraphLength(sec, para);\n\n      if (direction === 1) {\n        if (pos.charOffset >= paraLen) {',
     '      const paraLen = this.wasm.getParagraphLength(sec, para);\n      const letters = lettersBefore(this.wasm, pos);\n\n      if (direction === 1) {\n        if (letters >= paraLen) {')
   patch(moving, '        const remaining = paraLen - pos.charOffset;\n        const text = this.wasm.getTextRange(sec, para, pos.charOffset, Math.min(remaining, 50));\n        const offset = findWordBoundaryForward(text);\n        this.position = { ...pos, charOffset: pos.charOffset + offset };',
@@ -237,11 +182,11 @@ export function typeAtCaret(studio, patch) {
     patch(moving, `        const { start, end } = find${of}${chosen('pos.charOffset', '{ ...pos, charOffset: start }', '{ ...pos, charOffset: end }')}`,
       `        const { start, end } = find${of}${chosen('lettersBefore(this.wasm, pos)', 'atLetters(this.wasm, pos, start)', 'atLetters(this.wasm, pos, end)')}`)
   }
-  for (const [name, section, para] of [['paraLen', 'lastSec', 'lastPara'], ['paraLen', 'sec', 'lastPara'], ['lastParaLen', 'sec', 'paraCount - 1'], ['lastParaLen', 'lastSec', 'lastParaCount - 1'], ['prevLen', 'sec', 'ppi - 1'], ['len', 'pos.sectionIndex', 'pos.paragraphIndex']]) {
-    const line = (door) => `const ${name} = this.wasm.${door}(${section}, ${para});\n`
-    patchAll(moving, line('getParagraphLength'), line('getLogicalLength'))
+  // The paragraph a table stands in, as the caret goes on out of it backwards.
+  for (const goes of ['this.position = {', 'return {']) {
+    const line = (door) => `const prevLen = this.wasm.${door}(sec, ppi - 1);\n${goes === 'return {' ? '      ' : '        '}${goes}`
+    patch(moving, line('getParagraphLength'), line('getLogicalLength'))
   }
-  patch(moving, '        // 문단 전체 선택\n        const paraLen = this.wasm.getParagraphLength(sec, para);\n', '        // 문단 전체 선택\n        const paraLen = this.wasm.getLogicalLength(sec, para);\n')
   const inserting = join(studio, 'src/command/commands/insert.ts')
   patch(inserting, "import { getObjectProps, setObjectProps, type ObjectPropsRef } from '@/engine/object-props';\n",
     "import { getObjectProps, setObjectProps, type ObjectPropsRef } from '@/engine/object-props';\nimport { insertEquationAt } from '@/engine/leafen-caret';\n")

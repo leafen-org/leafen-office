@@ -4,7 +4,7 @@
 // The password stays in this page's memory alone (read.ts): for the file's
 // pages and versions drawn here, for the Hangul studio, which would ask for it
 // again, and for shutting the file by it again as it is saved.
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { hangulFile, type HangulFile } from "./read";
 import { keepPassword, noteShut, officeFile, officeShut, type OfficeFile } from "./shutFiles";
 import type { Kept } from "./engine";
@@ -84,6 +84,13 @@ export async function takeOnceOpen(base: string, content: Promise<{ bytes: Uint8
   if (taken) await letGo();
   await opened;
   return take();
+}
+
+/** The password asked for now, and what asks for one; whether the file opens by one, from when that is known, and what tells of it. */
+export function useAsked(): [asked: Asked | null, ask: (asked: Asked | null) => void, shut: boolean, opened: (file: Opened) => Opened] {
+  const [asked, set] = useState<Asked | null>(null), [shut, setShut] = useState(false);
+  const ask = useCallback((now: Asked | null) => (now && setShut(true), set(now)), []);
+  return [asked, ask, shut, useCallback((file: Opened) => (file.shut && setShut(true), file), [])];
 }
 
 export function PasswordAsked({ asked: { wrong, give } }: { asked: Asked }) {

@@ -17,10 +17,15 @@ const after = [20, 60, 200, 350, 600, 1200, 3000];
 const begins = 60, rests = 400;
 /** What the page only asks, as each key comes: none of the commands that open a window is called so. */
 const asks = /^document\.|\.(changes|commands|comments|get|info|inspect|list|missing|read|state|stats|undoHistory)$/;
+export const onlyAsks = (command) => asks.test(command);
 
-/** Has `control` tell what its engine shows, drawn on `canvas`: `control.shows(told)` calls `told(seen, all)` as it may have changed, and answers what stops it. */
+/**
+ * Has `control` tell what its engine shows, drawn on `canvas`: `control.shows(told, also)` calls `told(seen, all, asked, answer)` as it may
+ * have changed, `asked` the time it was asked at, and answers what stops it. What else has to be known of the same moment
+ * `also` asks for, where it does: its answer, a promise, comes with the same drawing.
+ */
 export function tellShown(control, canvas) {
-  const heard = new Set();
+  const heard = new Map();
   let stop = null, timers = [], begun = 0, resting = 0;
   // Asked and not answered yet, and whether to ask once more then.
   let asking = false, again = false;
@@ -31,12 +36,15 @@ export function tellShown(control, canvas) {
     if (!stop || document.hidden) return;
     if (asking) return void (again = true);
     asking = true;
+    const asked = performance.now();
     // By the control's own, which others hear the answers of (keys-after-press.js).
-    const seen = await control.uiInspect().catch(() => null);
+    const shows = control.uiInspect().catch(() => null), answers = new Map([...heard].map(([told, also]) => [told, also?.() ?? null]));
+    for (const answer of answers.values()) answer?.catch(() => undefined);
+    const seen = await shows;
     asking = false;
     if (seen && stop) {
       const all = allShown(seen);
-      for (const told of [...heard]) told(seen, all);
+      for (const told of [...heard.keys()]) told(seen, all, asked, answers.get(told) ?? null);
       // Shown whole or cut again it is of another size, by which what covers its bars goes.
       if (was !== null && all !== was) soon();
       was = all;
@@ -94,8 +102,8 @@ export function tellShown(control, canvas) {
       return answer;
     };
   }
-  control.shows = (told) => {
-    heard.add(told);
+  control.shows = (told, also = null) => {
+    heard.set(told, also);
     stop ??= listen();
     soon();
     return () => {

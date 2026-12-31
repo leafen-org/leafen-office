@@ -15,6 +15,7 @@
   const services = () => window.leafenServices?.() ?? null;
   /** How far the mouse goes, in the page's points, before a press is a drag. */
   const still = 5;
+  const modifiers = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
   /** Where a place is, from the text down through the tables and boxes it is in. */
   const pathOf = ({ parentParaIndex, cellPath, controlIndex, cellIndex, cellParaIndex }) =>
@@ -32,13 +33,10 @@
     const { cursor } = input;
     if (input.isFormMode() || cursor.isInHeaderFooter() || cursor.isInFootnote() || cursor.isInCellSelectionMode() || cursor.isInPictureObjectSelection() || cursor.isInTableObjectSelection()) return null;
     const words = cursor.getSelectionOrdered();
-    return words && words.start.sectionIndex === words.end.sectionIndex && order(input, words.start, words.end) < 0 && !isShut(input, words.start) ? words : null;
+    return words && words.start.sectionIndex === words.end.sectionIndex && order(input, words.start, words.end) < 0 && ![words.start, words.end].some((place) => isShut(input, place)) ? words : null;
   };
-  /** Whether it is in a table's cell that is kept from being changed. */
-  const isShut = ({ wasm }, place) => {
-    if (place.parentParaIndex === undefined || place.isTextBox || pathOf(place).length > 1) return false;
-    try { return wasm.getCellProperties(place.sectionIndex, place.parentParaIndex, place.controlIndex, place.cellIndex).cellProtect === true; } catch { return false; }
-  };
+  /** Whether it is in a protected cell, as what keeps those (studio-protected.js) judges it. */
+  const isShut = ({ wasm }, place) => window.leafenIsHeld(wasm, place);
   const isAmong = (input, { start, end }, place) => place.sectionIndex === start.sectionIndex && order(input, start, place) <= 0 && order(input, place, end) <= 0;
   /** Whether a press is on what is chosen, as that is shown, and not on something else there. */
   const isOn = (input, words, { clientX, clientY }) => {
@@ -201,7 +199,13 @@
   const letGo = () => {
     const { came } = press;
     ended();
-    for (const event of came) event.target.dispatchEvent(new MouseEvent(event.type, event));
+    // Not moved, it is at one place, whatever the hand that shook did: over a letter it would have chosen that.
+    const [{ clientX, clientY, screenX, screenY }] = came;
+    for (const event of came) {
+      const init = {};
+      for (const name in event) init[name] = event[name];
+      event.target.dispatchEvent(new MouseEvent(event.type, { ...init, clientX, clientY, screenX, screenY }));
+    }
   };
   const follow = () => {
     const { input, words, at } = press, to = placeAt(input, words, at), sheet = input.container.querySelector("#scroll-content");
@@ -271,6 +275,9 @@
     if (to && JSON.stringify(chosenIn(input)) === JSON.stringify(words)) move(input, words, to);
   });
   on("keydown", (event) => {
+    // A key pressed with the button still down, or heard before it is let go of, is of where the press was: kept back till
+    // then, it would write over what was chosen before.
+    if (press && !press.drags && !modifiers.has(event.key)) return letGo();
     if (event.key !== "Escape" || !press?.drags) return;
     stops(event);
     ended();

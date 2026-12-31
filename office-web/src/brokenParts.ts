@@ -1,7 +1,7 @@
 // What is said, and what is still read, of a file its engine or the light view couldn't open. Never asked of one before
 // its engine was: it opens an empty Word file as a blank document, and a workbook that is words alone as its cells.
 import { brokenIn } from "@leafen/shared-web/brokenFile";
-import { zipOf } from "./ods/odsZip";
+import { zipOf } from "@leafen/shared-web/zipParts";
 import { entriesOf, partOf } from "./zip";
 
 /**

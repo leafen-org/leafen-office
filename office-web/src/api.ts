@@ -252,12 +252,17 @@ export type CopyMade = OfficeFile & Partial<Pick<FileLeft, "leafenLeft">>;
 /**
  * Uploads a copy of the person's own by the ID it is to have, once however often: one there by it already, its answer
  * lost on the way back, has what is given now as its content. It holds what they changed in the file `of`: where they
- * might not take that (`held`, as it was open), the drive keeps it beside the file as its owner's, or refuses it.
+ * might not take that (`held`, as it was open), the drive keeps it beside the file as its owner's, or refuses it. Where
+ * the one there was deleted for good meanwhile, whose ID the drive gives to no other, it goes by a new one.
  */
 export async function uploadCopy(file: File, appProperties: Record<string, string>, id: string, of?: string, held = false): Promise<CopyMade> {
-  return uploadFile(file, undefined, appProperties, id, of ? { leafenEditsOf: of, ...(held ? { leafenEditsHeld: true } : {}) } : {}).catch((error: unknown) => {
+  const edits = of ? { leafenEditsOf: of, ...(held ? { leafenEditsHeld: true } : {}) } : {};
+  return uploadFile(file, undefined, appProperties, id, edits).catch(async (error: unknown) => {
     if (!(error instanceof Refusal) || error.reason !== "duplicate") throw error;
-    return sent(file, `/drive/upload/v3/files/${encodeURIComponent(id)}`, "PATCH", {});
+    return sent(file, `/drive/upload/v3/files/${encodeURIComponent(id)}`, "PATCH", {}).catch((gone: unknown) => {
+      if (!(gone instanceof Refusal) || gone.status !== 404) throw gone;
+      return uploadFile(file, undefined, appProperties, undefined, edits);
+    });
   });
 }
 

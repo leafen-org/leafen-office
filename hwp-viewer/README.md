@@ -23,6 +23,8 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   ports. What was typed over the pages while the studio came it writes where
   they were pressed; in a page's file, which shows no pages first, where the
   document opens (`ui/typed-ahead.js`, `ui/keptKeys.js`, `ui/hangulAhead.js`).
+  Words picked over the pages are picked in the studio by the same drag, letter
+  for letter (`studio-presses.js`), or nothing pressed after is done to any.
   The bridge also tells the app each press that may change the document as it comes, so closing right after typing asks about it, and
   after the app's Save it focuses again what was typed in when the app's bar
   took the focus, so the next key lands at the caret; as the file opens,
@@ -33,7 +35,10 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   own, Find's say, is told as no edit. An Enter pressed within a Korean letter
   makes its line, which the studio dropped, and a letter still being put
   together as the keys leave the frame is ended there, where it went in again
-  with the next one. The studio's windows
+  with the next one. Safari on a Mac may tell of no Korean letter being put
+  together, but write one over the other: the frame tells the studio of one
+  then (`ui/hangul-frame.js`, at its end), or each key's part of a letter stood
+  apart. The studio's windows
   (its dialogs, Find, the document's history) have the keys while they are
   up — what is typed goes into them, not the document behind, and Escape
   closes them — and give them back to the document as the last one goes. Saving
@@ -69,8 +74,9 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   that has them, made from Latin Modern Math by `build-formula-font.py` under
   the GUST Font License (its license and what was changed beside it), and the
   build puts it with the studio's fonts. `studio-formulas.js`, a script of the
-  studio's page (`leafen-formulas.js`), draws them with it there and puts it in
-  the pages that go to print; `ui/style.css` names it for the pages to read, and
+  studio's page (`leafen-formulas.js`), draws them with it there, tells each
+  document the letters it has (`LeafenFormula-letters.otf`, without which rhwp
+  slants a text font's since 0.9.3) and puts it in the pages that go to print; `ui/style.css` names it for the pages to read, and
   the office's own reader takes it on itself (`office-web/src/formulaFont.ts`).
 - Bold letters: the studio has the plain file alone of each font, and only of
   those a file names as it opens. `studio-fonts.js`, a script of the studio's
@@ -83,16 +89,32 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   does to a picture, a shape or a line on the page, nor a shape just drawn:
   `studio-changes.js`, a script of the studio's page (`leafen-changes.js`),
   has those counted too, told from a page merely drawn again by the file the
-  document makes.
-- Drawing: a text box just drawn has the caret in it (`studio-drawn.js`, a
-  script of the studio's page, `leafen-drawn.js`), where the studio left it
-  picked and what was typed went into the text behind it.
+  document makes. By that count whoever has it asks as the page is left with
+  something not saved; the studio's own question, which its frame may not show,
+  is left out.
 - Choosing: two presses choose the word pressed and three its paragraph, in the
   text, a cell, a text box, a header or footer and a note, and go on by words or
   by paragraphs while the button is down (`studio-presses.js`, a script of the
   studio's page, `leafen-presses.js`), where the studio only put the caret.
-- Dragging: words chosen aren't dragged elsewhere yet; the script that does so
-  (`studio-drags.js`) isn't among the studio's page's.
+- Dragging: words chosen in the text, a cell or a text box are dragged elsewhere
+  among those with the mouse, in one step to undo (`studio-drags.js`, a script of
+  the studio's page, `leafen-drags.js`), where the studio chose what was dragged
+  over in their stead. A key pressed before the button is let go of has the press
+  given to the studio first. What was copied before is pasted after still. In a
+  header, a footer or a note, where the engine puts no words with their looks,
+  nothing is dragged, nor are words with a picture or a table among them which the
+  engine would leave behind.
+- Notes: the words chosen in a footnote are the ones deleted, typed over, copied,
+  cut and pasted over, and Select All chooses the note's (`studio-notes.js`, a
+  script of the studio's page, `leafen-notes.js`), where the studio changed the
+  letter by the caret, pasted into the text and chose the whole of it. A press
+  puts the caret where it falls, not a letter after it, and goes from one note to
+  another. An endnote's words are drawn and can't be changed: the engine tells of
+  no place in them.
+- Protected cells: nothing goes in or out of one, by the keys, an input method, a
+  paste, words dragged, a picture dropped on it or Replace All (`studio-protected.js`,
+  a script of the studio's page, `leafen-protected.js`), where the studio only kept a press
+  from putting the caret in it. The page says why, and the caret goes through it.
 - Pictures: the size typed in a picture's properties is the one it has
   (`studio-pictures.js`, a script of the studio's page, `leafen-pictures.js`),
   where the studio's Set took the percent beside it too, as it was before, and
@@ -101,6 +123,9 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   brought to the front where it is there already is as it was, where the studio
   let nothing be changed any more after it. The right button picks the one it is
   pressed on and has its menu, where the studio had the words' or another's.
+  A photo is put in upright whichever way it comes (`shared-web/src/uprightPicture.js`,
+  the studio page's `leafen-upright.js`), where the studio made room for it as the
+  browser shows it, turned by its camera's mark, and the engine drew it lying.
 - Commands: the studio says of most of its commands that they may run wherever a
   document is open, and one with nothing to work on there returned without a
   word. `studio-lines.js` (`leafen-lines.js`) makes what it says true — a page
@@ -133,23 +158,26 @@ Leafen, which this repository lies in as `leafen-office/`; the command that name
   can't be done says why.
 - New documents: the library's "New document" starts an HWPX from
   `templates/blank.hwpx`, rhwp's own blank document written as HWPX, which
-  `build-rhwp.mjs` makes along with the rest.
+  `build-rhwp.mjs` makes along with the rest, and the office's Hangul templates
+  (`office-web/src/templates`) again of it.
 
-`ui/vendor` holds rhwp 0.9.2, put there by
+`ui/vendor` holds rhwp 0.9.3, put there by
 `node hwp-viewer/build-rhwp.mjs <work folder>`, which also names
 that version in `ui/open-studio.js` and in the fonts of `ui/style.css`, which the
 reader's pages are drawn with:
 
-- `rhwp-core-0.9.2/rhwp.js` and `rhwp-editor-0.9.2/` are the npm packages as
-  published (tarball SHA-256 `607faece75f24926e4264573a1507969e49991759a8a644801cdf211e221712b`
-  and `1f3a7fc71c0e4aaa078377cf45468274dcab6e79239bff762d95e1fd9245032a`), with the
+- `rhwp-core-0.9.3/rhwp.js` and `rhwp-editor-0.9.3/` are the npm packages as
+  published (tarball SHA-256 `6e4d77579599fedbe753af95303a3114b8e1126f20bb7aae6f2f891237334d8d`
+  and `fb9c08e0e0a8b66aa0f77444c50fbb1d5f7094791a7d480d5a58969744a87505`), with the
   notices of what the WebAssembly holds as `@rhwp/core` publishes them
-  (`rhwp-core-0.9.2/notices`, its serde_json row naming the version built).
-- `rhwp-studio-0.9.2/` is rhwp-studio built from the tag `v0.9.2` (commit
-  `c5208776a4d6c53eb228ad240a5253f79934eb19`) with the WebAssembly built from
+  (`rhwp-core-0.9.3/notices`).
+- `rhwp-studio-0.9.3/` is rhwp-studio built from the tag `v0.9.3` (commit
+  `d29161a12171a8dab4982089752b25414fd2bd4f`) with the WebAssembly built from
   that tag too, as `@rhwp/core`'s is (`build-rhwp-wasm.mjs`:
-  `wasm-pack build --target web --release`) but with serde_json 1.0.157 in
-  place of the 1.0.154 its lockfile pins, which has known vulnerabilities.
+  `wasm-pack build --target web --release`), with the crates its lockfile
+  pins, none raised, and one change of its own taken back: which paragraphs a
+  save says begin a page, where 0.9.3 left pages of two or three lines in a
+  document edited, saved and opened again (`sourceChanges` there says more).
   rhwp reads and writes its own files on zip 9 since 0.9; its PDF import
   still takes zip 8.6.0 through office_oxide 0.1.9, which rhwp pins and which
   only writes DOCX and PPTX with it, built with deflate alone, so zip 8's
@@ -164,7 +192,7 @@ reader's pages are drawn with:
   `assets/rhwp_bg.wasm`) and the SIL OFL 1.1 fonts the HWP fallbacks name,
   and the bridge first in `index.html`. Its WebAssembly is kept
   zstd-compressed as `assets/rhwp_bg.wasm.zst` (level 19, an 8 MB window, its
-  size and a checksum named; 8.2 MB of its 29.1 MB, where gzip made 12.3), as
+  size and a checksum named; 8.6 MB of its 30.3 MB, where gzip makes 11.5), as
   the Office Editor keeps its engines': the server answers
   `assets/rhwp_bg.wasm` from it (`internal/keptzstd`), the bytes kept to a
   browser that takes zstd and the module unpacked to another. Leafen's changes
@@ -172,22 +200,19 @@ reader's pages are drawn with:
   studio's status line, and its print, print preview, downloads and Save ask
   the bridge where it offers `window.leafenHost` (`studio-bridge.js` says
   more), where its embed profile keeps them; its alert, confirm and
-  prompt show as its own dialogs there; what is typed, pasted, deleted,
-  copied, given a look or found beside a picture or an equation in the text is
-  the letters the caret is by (`studio-caret.ts`, put in by
-  `build-rhwp-caret.mjs`): the studio's caret counts such an object as one
-  place, where most of the engine's ways in and out count letters alone;
+  prompt show as its own dialogs there; what is typed, pasted, deleted or
+  found beside a picture or an equation in the text is the letters the caret is
+  by (`studio-caret.ts`, put in by `build-rhwp-caret.mjs`): the studio's caret
+  counts such an object as one place, where the engine's ways in and out that
+  it doesn't tell so (since 0.9.3 it tells most) count letters alone;
   several paragraphs copied whose first holds a picture or a table are pasted
   whole, and words with a picture go on in the line they are pasted in, where
-  the studio put the first paragraph in alone, as one of its own; a letter
-  typed is drawn without going through the whole document for letters to
-  measure, which waits until the typing rests (`build-rhwp-typing.mjs`); and a
+  the studio put the first paragraph in alone, as one of its own; and a
   font it loads is drawn from `document.fonts` alone, without the
   `@font-face` line with a `blob:` address an app's frame refuses. Its
-  licenses are `LICENSE`, `THIRD_PARTY_LICENSES.md` (its serde_json row names
-  the version built) and `fonts/LICENSE-OFL-1.1.txt`, with the
-  fonts' list in `fonts/FONTS.md`; Leafen's formula font's is
-  `fonts/LICENSE-GUST.txt`.
+  licenses are `LICENSE`, `THIRD_PARTY_LICENSES.md` and
+  `fonts/LICENSE-OFL-1.1.txt`, with the fonts' list in `fonts/FONTS.md`;
+  Leafen's formula font's is `fonts/LICENSE-GUST.txt`.
 - rhwp files its security advisories in its own GitHub repository, which the
   known-vulnerability check reads (`scripts/vendored-libraries.json`'s
   `advisories`).

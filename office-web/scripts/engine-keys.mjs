@@ -4,12 +4,16 @@
 // Each kind's commands an engine answers a shortcut for, by the part of the window they stand in (a menu of the
 // bar's, or its Navigation and Comments), with their Korean and English names. Those of the engine's own
 // windows and programs — mail merge, its windows, its app, Python — are left out, as are the keys the page
-// itself answers or the browser keeps (a new window, closing the tab).
+// itself answers or the browser keeps (a new window, closing the tab). The keys alone go to the Office Editor's package
+// too (office-editor/ui/engine-keys.js), which keeps the browser from them wherever an engine is started.
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const out = `${root}/src/menus/engine-keys.json`
+const out = `${root}/src/menus/engine-keys.json`, packaged = `${root}/../office-editor/ui/engine-keys.js`
+const engines = { docx: 'wordcraft', xlsx: 'gridcraft', pptx: 'deckcraft' }
+/** What an engine answers and its table doesn't tell: Go to by F5 in a spreadsheet. */
+const untold = { xlsx: ['F5'] }
 
 const left = /^(mailings|window|app|python|pivot|animation|media|tools\.search)\.?/
 /** Keys any text box answers, which the window doesn't list: typing, moving and leaving. */
@@ -33,9 +37,9 @@ function partOf(kind, id) {
 }
 
 /** The table as a file: a command to a line, as the packed-lines check reads it. */
-export const written = (kinds) => `{\n${Object.entries(kinds).map(([kind, list]) => ` "${kind}": [\n${list.map((one) => `  ${JSON.stringify(one)}`).join(',\n')}\n ]`).join(',\n')}\n}\n`
+const written = (kinds) => `{\n${Object.entries(kinds).map(([kind, list]) => ` "${kind}": [\n${list.map((one) => `  ${JSON.stringify(one)}`).join(',\n')}\n ]`).join(',\n')}\n}\n`
 
-export function engineKeysOf(table) {
+function engineKeysOf(table) {
   const kinds = {}
   for (const kind of ['docx', 'xlsx', 'pptx']) {
     kinds[kind] = Object.entries(table[kind] ?? {}).flatMap(([id, command]) => {
@@ -47,10 +51,24 @@ export function engineKeysOf(table) {
   return kinds
 }
 
+/** The keys alone, each once, a few to a line. */
+function keysAlone(kinds) {
+  const lines = (keys) => Array.from({ length: Math.ceil(keys.length / 12) }, (_, n) => `    ${keys.slice(n * 12, n * 12 + 12).map((one) => JSON.stringify(one)).join(', ')},`).join('\n')
+  const all = Object.entries(kinds).map(([kind, list]) => `  ${engines[kind]}: [\n${lines([...new Set([...list.flatMap(({ keys }) => keys), ...(untold[kind] ?? [])])].sort())}\n  ],`).join('\n')
+  return `// The shortcuts each engine answers: made of the command table by the office's\n// office-web/scripts/engine-keys.mjs, as the Keyboard shortcuts window's are.\nexport const engineKeys = {\n${all}\n};\n`
+}
+
+/** Writes both of the command table. */
+export function writeEngineKeys(table) {
+  const kinds = engineKeysOf(table)
+  writeFileSync(out, written(kinds))
+  writeFileSync(packaged, keysAlone(kinds))
+  return kinds
+}
+
 // As scripts/run-directly.mjs says it, which this app's folder doesn't import.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const table = JSON.parse(readFileSync(`${root}/src/menus/command-coverage.json`, 'utf8'))
-  const kinds = engineKeysOf(table)
-  writeFileSync(out, written(kinds))
+  const kinds = writeEngineKeys(table)
   console.log(Object.entries(kinds).map(([kind, list]) => `${kind} ${list.length}`).join(', '))
 }

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Makes LeafenFormula.woff2, the font a Hangul document's formulas are drawn with.
+"""Makes LeafenFormula.woff2, the font a Hangul document's formulas are drawn with, and LeafenFormula-letters.otf.
 
 rhwp writes a formula's letters, digits and signs in Hancom's own formula fonts (HyhwpEQ, HancomEQN), by the private
 code points those have them at. No one but Hancom may hand those fonts out, so where they aren't installed each letter
 was drawn as a box. This is Latin Modern Math (GUST Font License), which rhwp draws the rest of a formula with, cut to
 what formulas are written with and answering at those code points too: rhwp places each letter by the original's own
-widths, which are near Latin Modern Math's.
+widths, which are near Latin Modern Math's. It writes a letter so only where it is told a font here has it at its
+private code point, and reads that in a font that isn't packed: the second file, no more than those letters.
 
     python3 -m venv <folder> && <folder>/bin/pip install 'fonttools[woff]==4.69.1'
     <folder>/bin/python build-formula-font.py <LatinModernMath-Regular.woff2 of rhwp's tag, in assets/fonts>
@@ -27,7 +28,7 @@ NAME = "Leafen Formula"
 here = Path(__file__).resolve().parent
 source = Path(sys.argv[1])
 if sha256(source.read_bytes()).hexdigest() != SOURCE_SHA256:
-    sys.exit(f"{source} isn't the Latin Modern Math 1.959 rhwp v0.9.2 carries")
+    sys.exit(f"{source} isn't the Latin Modern Math 1.959 rhwp v0.9.3 carries")
 
 # What stands at the private code points rhwp writes: another character's glyph.
 private = {}
@@ -87,9 +88,11 @@ options.drop_tables += ["MATH", "GDEF", "GPOS", "GSUB", "FFTM"]
 options.hinting = False
 options.notdef_outline = True
 options.name_IDs = ["*"]
-cut = subset.Subsetter(options)
-cut.populate(unicodes=kept | private.keys() | places.keys())
-cut.subset(font)
+def cut(codes):
+    cutter = subset.Subsetter(options)
+    cutter.populate(unicodes=codes)
+    cutter.subset(font)
+cut(kept | private.keys() | places.keys())
 
 # A changed font has a name of its own, as its license asks.
 plain = NAME.replace(" ", "")
@@ -104,6 +107,12 @@ top.FamilyName, top.FullName = NAME, NAME
 font.flavor = "woff2"
 font["head"].modified = font["head"].created
 font.recalcTimestamp = False
-made = here / "LeafenFormula.woff2"
-font.save(made)
-print(made, made.stat().st_size, sha256(made.read_bytes()).hexdigest())
+def save(name):
+    made = here / name
+    font.save(made)
+    print(made, made.stat().st_size, sha256(made.read_bytes()).hexdigest())
+    return made
+font = TTFont(save("LeafenFormula.woff2"), recalcTimestamp=False)
+cut(private.keys() | places.keys())
+font.flavor = None
+save("LeafenFormula-letters.otf")

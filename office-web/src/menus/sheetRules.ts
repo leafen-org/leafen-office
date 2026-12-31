@@ -248,7 +248,7 @@ type Engine = (command: string, params?: object) => Promise<unknown>;
 /** The first cell of a range: "B2" of "B2:C9". */
 const firstOf = (range: string) => range.split(":")[0].replaceAll("$", "");
 /** A number format of days: a year, a month or a day in it, out of its quotes and brackets. */
-const ofDay = (format: string) => /[yd]/iu.test(format.replace(/"[^"]*"|\[[^\]]*\]|\\./gu, "")) && !/general/iu.test(format);
+export const ofDay = (format: string) => /[yd]/iu.test(format.replace(/"[^"]*"|\[[^\]]*\]|\\./gu, "")) && !/general/iu.test(format);
 
 /** The sheet's rules, the first to hold first, with what they are told by: the workbook's theme, and the days its numbers are where a rule's cells are days. */
 export async function rulesOf(engine: Engine, theme: string[], point: string): Promise<{ rules: Rule[]; ways: Ways }> {

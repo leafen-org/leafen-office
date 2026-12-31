@@ -28,14 +28,19 @@ export function madeWhen(iso: string, language: string): string {
 }
 
 const quoted = (words: string) => <i>{t("margin.quoted", { words })}</i>;
-/** What one side of a suggestion is of, put in or taken out: its words, and by its name each thing among them that is no word, a note with what is written in it. */
-export type Side = { words: string; things: { name: string; words?: string }[] };
+/**
+ * What one side of a suggestion is of, put in or taken out: its words, and by its name each thing among them that is no word, a note with what is
+ * written in it. `slight` one of no more than a space or where a line or a page ends.
+ */
+export type Side = { words: string; things: { name: string; words?: string }[]; slight?: boolean };
 const sideSaid = ({ words, things }: Side): ReactNode => [
   ...(words.trim() || !things.length ? [quoted(words)] : []), ...things.map(({ name, words: within }) => <><i>{name}</i>{within && <> {quoted(within)}</>}</>),
 ].map((said, at) => <Fragment key={at}>{at > 0 && " "}{said}</Fragment>);
 
-/** What a suggestion puts in, takes out, or replaces with what: whichever sides it has say which, whatever is on them. */
-export function suggestedWords({ put, taken }: { put?: Side; taken?: Side }): ReactNode {
+/** What a suggestion puts in, takes out, or replaces with what: whichever sides it has say which, whatever is on them. What is slight beside words of the other side is no more than how they were written over. */
+export function suggestedWords(sides: { put?: Side; taken?: Side }): ReactNode {
+  const beside = (one?: Side, other?: Side) => (one?.slight && other && !other.slight ? undefined : one);
+  const [put, taken] = [beside(sides.put, sides.taken), beside(sides.taken, sides.put)];
   if (put && taken) {
     return <><b>{t("margin.replace")}</b> {sentencePlaces({ old: sideSaid(taken), new: sideSaid(put) }, (at) => t("margin.replaced", at))}</>;
   }

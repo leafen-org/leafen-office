@@ -70,9 +70,13 @@ function clockOfPresses() {
   for (const kind of ["mousedown", "mouseup"]) window.addEventListener(kind, over, true);
 }
 
+/** Where the mouse is, and over what. */
+let mouse = null;
+
 /** Tells the engine on `canvas` where the mouse is as its wheel is turned, where it wasn't told since the mouse came over it. */
 function placeOfWheel(canvas) {
   let told = "";
+  window.addEventListener("pointermove", ({ target, clientX, clientY }) => void (mouse = { target, clientX, clientY }), { capture: true, passive: true });
   const place = ({ clientX, clientY }) => `${clientX} ${clientY}`;
   canvas.addEventListener("mousemove", (event) => void (told = place(event)), true);
   canvas.addEventListener("mouseleave", () => void (told = ""), true);
@@ -81,6 +85,17 @@ function placeOfWheel(canvas) {
     const { clientX, clientY, screenX, screenY, buttons, ctrlKey, shiftKey, altKey, metaKey } = event;
     canvas.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, view: window, clientX, clientY, screenX, screenY, buttons, ctrlKey, shiftKey, altKey, metaKey }));
   }, { capture: true, passive: true });
+}
+
+/**
+ * After a press the page made itself, by the engine's own control (`request`): the engine took the mouse to be there, and turned
+ * the wheel there, over a bar of its own beside the words as well. It is told where the mouse is: told only that it had gone,
+ * it turned nothing under a mouse that rested where it was.
+ */
+export async function mouseBack(canvas, request, { window: drawn }) {
+  if (mouse?.target !== canvas) return void canvas.dispatchEvent(new MouseEvent("mouseleave"));
+  const { left, top, width } = canvas.getBoundingClientRect(), scale = drawn[0] / width;
+  await request("ui.move", { x: (mouse.clientX - left) * scale, y: (mouse.clientY - top) * scale });
 }
 
 /** Has the engine starting on `canvas` hear of presses and the wheel as they were made. */

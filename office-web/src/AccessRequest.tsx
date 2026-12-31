@@ -3,9 +3,9 @@
 // tells.
 import { useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon } from "@leafen/shared-web/icons";
 import { requestAccess, type Role } from "./api";
 import { t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { saidOf } from "./refusals";
 import type { DriveFacts } from "./wopi";
 
@@ -43,12 +43,9 @@ export function AccessRequest({ fileId, facts, onClose, onSent }: {
       <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="access-title"
         onKeyDown={(event) => fieldEscape(event) && onClose()} onSubmit={(event) => (event.preventDefault(), void send())}>
         <h2 id="access-title">{t("access.title")}</h2>
-        <span className="select">
-          <select value={role} aria-label={t("access.role")} autoFocus onChange={(event) => setRole(event.target.value as Role)}>
-            {roles.map((one) => <option key={one} value={one} disabled={roles.indexOf(one) <= roles.indexOf(has)}>{t(names[one])}</option>)}
-          </select>
-          <CaretDownIcon size={16} />
-        </span>
+        <ListPick className="select" value={role} aria-label={t("access.role")} autoFocus onChange={(event) => setRole(event.target.value as Role)}>
+          {roles.map((one) => <option key={one} value={one} disabled={roles.indexOf(one) <= roles.indexOf(has)}>{t(names[one])}</option>)}
+        </ListPick>
         <div className="field">
           <span>{t("access.goesTo")}</span>
           {owner && <span className="owner-chip">{owner}</span>}

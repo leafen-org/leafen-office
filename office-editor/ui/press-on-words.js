@@ -14,7 +14,9 @@
 // at it, and every shape would be found chosen before: the engine has that one once it was asked.
 //
 // A finger's is the same press, held till it chose something and let go of twice, as a pointer and as a touch: both wait.
+// The engine has it only as the finger is off, or rests (finger-scrolls.js): what it chose is asked after that.
 // It brings the keyboard only where it may be on words, and one held for the engine's menu is left alone.
+import { fingerGiven } from "./finger-scrolls.js";
 import { drawAtOnce, takenByEngine } from "./late-keys.js";
 import { beforePress } from "./presses-as-made.js";
 import { drawn, keysAfter, presses, taken } from "./presses.js";
@@ -84,7 +86,9 @@ function goesDown(one) {
 const boxOf = (canvas) => canvas.parentElement.querySelector(":scope > input");
 /**
  * The engine has the letting go that waited. At one it has its canvas take the keys, and at its next picture its box: a
- * letter begun in the box by now would be ended there, and begun again. So the box, which has had them since, keeps them.
+ * letter begun in the box by now would be ended there, and begun again. So the box, which has had them since, keeps them,
+ * unless the engine lets go of it, what was pressed taking no words: then the canvas has them, or nothing had, and every
+ * key was lost.
  */
 function letGo() {
   const one = press, { canvas } = one;
@@ -93,13 +97,14 @@ function letGo() {
   // was pressed, the button was down to the engine from then on, and the mouse's next move chose all the notes there
   // were, for the next letter to take the place of, or took what was pressed along.
   goesDown(one);
-  if (document.activeElement === boxOf(canvas)) canvas.focus = () => undefined;
+  const box = boxOf(canvas), { focus } = canvas, keeps = document.activeElement === box && !Object.hasOwn(canvas, "focus");
+  if (keeps) canvas.focus = (how) => document.activeElement !== box && focus.call(canvas, how);
   tell(one, "pointerup", one.held, 0);
   if (one.touch) {
     made.add(one.touch);
     one.control.pastes.tell(canvas, one.touch);
   }
-  delete canvas.focus;
+  if (keeps) delete canvas.focus;
 }
 
 async function putCaret(one) {
@@ -149,6 +154,7 @@ function hear() {
     press = one;
     if (one.waits) event.stopImmediatePropagation();
     const goes = async () => {
+      if (finger) return fingerGiven();
       if (!one.waits) return;
       await taken();
       goesDown(one);

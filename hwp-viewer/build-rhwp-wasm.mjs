@@ -4,7 +4,7 @@
 // builds @rhwp/core (`wasm-pack build --target web --release`, its
 // npm-publish workflow), with the crates its Cargo.lock pins raised to the
 // releases named below where a pinned one has a known vulnerability, and the
-// few changes to rhwp's source a raised release needs. The glue
+// few changes to rhwp's source named there too. The glue
 // it writes must be @rhwp/core's as published, so the published glue (the
 // reader's rhwp.js and the studio's bundle) still goes with the module. The
 // source paths Rust keeps for its panic messages name /cargo and /build
@@ -23,11 +23,10 @@ import { join, resolve } from 'node:path'
 import { runDirectly } from '../../scripts/run-directly.mjs'
 
 // The crates raised above the tag's lockfile, each to a release that fixes
-// what the pinned one has: serde_json 1.0.154 has RUSTSEC-2026-0649,
-// RUSTSEC-2026-0650 (a stack overflow parsing untrusted JSON) and
-// RUSTSEC-2026-0659, fixed in 1.0.157.
+// what the pinned one has, as ['serde_json', '1.0.157']: none in 0.9.3, whose
+// lockfile has that one itself.
 //
-// rhwp reads and writes its own files with zip 9.8.2 since 0.9. Its PDF
+// rhwp reads and writes its own files with zip 9 (9.9.0 in 0.9.3). Its PDF
 // import still takes zip 8.6.0 through office_oxide 0.1.9, which rhwp pins
 // (a later office_oxide breaks the import) and which only writes DOCX and
 // PPTX with it, built with deflate alone: zip 8's advisories — extracting to
@@ -35,11 +34,33 @@ import { runDirectly } from '../../scripts/run-directly.mjs'
 // about code this module neither has nor calls. It keeps no source path in
 // the module, so the module's crates in scripts/vendored-libraries.json don't
 // name it; raise it here once rhwp's PDF import takes zip 9.
-export const raised = [['serde_json', '1.0.157']]
+export const raised = []
 
-// The changes to rhwp's source a raised release needs: none since rhwp 0.9,
-// whose own manifests take zip 9.
-const sourceChanges = []
+// The changes to rhwp's source: none a raised release needs since rhwp 0.9,
+// whose own manifests take zip 9, and one of its own taken back.
+//
+// Since 0.9.3 a save writes the line place of each paragraph that begins a page
+// as 0 for whatever an edit to the words moved (0b9d4d4f, its #8799), where
+// 0.9.2 did for what a table's row moved alone. It divides the pages a line or
+// two otherwise as it opens the file, so such a paragraph no longer began one:
+// after the next letter typed, the two or three lines before it stood alone on
+// a page, and exportHwpVerify said of some that they weren't read back whole,
+// which has the office keep an HWP as an HWPX. What #8799 mended is as it was in
+// 0.9.2 with this: letters made larger in a file Hancom saved may leave such a
+// page. Take this out once rhwp divides the pages the same way both times, and
+// the pages of a document written here stay full without it.
+const sourceChanges = [
+  ['src/renderer/composer/line_breaking.rs', `        if delta != 0 {
+            // Preserve the fact that this stored paragraph moved during an edit.
+            // Saving can then publish a new page origin from actual pagination.
+            if start_stored_end.is_some() && !para_modified && is_original_lineseg {
+                paragraphs[pi].stored_flow_shifted = true;
+            }
+            let mut saved_line_end = None;
+`, `        if delta != 0 {
+            let mut saved_line_end = None;
+`],
+]
 
 // Replaces each piece of a source file, stopping when it isn't there (the
 // tag's source changed: carry the change over by hand).

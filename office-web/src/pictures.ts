@@ -6,6 +6,7 @@
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import type { FileChange } from "./filesWire.generated";
 import { withFormulaFont } from "./formulaFont";
+import { withFaces } from "./hangulFaces";
 
 /**
  * How wide the drive keeps a picture, how much of a page from its top — a whole A4 or Letter one, as it keeps a PDF's — and the
@@ -39,11 +40,12 @@ export async function drawnImage(address: string): Promise<HTMLImageElement> {
   return image;
 }
 
-/** A page of a Hangul file, as rhwp draws it, as an image: with the font of its formulas in it, as it has none of the page's. */
-export const drawnPage = async (svg: string) => drawnImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(await withFormulaFont(svg))}`);
+/** A page of a Hangul file, as rhwp draws it, as an image: with the font of its formulas and the faces of its letters in it, as it has none of the page's; `had` are the fonts the editor has of it (hangulFaces.ts). */
+export const drawnPage = async (svg: string, had?: Set<string>) =>
+  drawnImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(await withFaces(await withFormulaFont(svg), had))}`);
 
 /** The picture of a Hangul file's page, which rhwp draws as SVG. */
-export const pictureOfPage = async (svg: string) => topOf(await drawnPage(svg));
+export const pictureOfPage = async (svg: string, had?: Set<string>) => topOf(await drawnPage(svg, had));
 
 /** Gives the drive a file's picture: whether it took it. */
 export async function givePicture(fileId: string, canvas: HTMLCanvasElement): Promise<boolean> {

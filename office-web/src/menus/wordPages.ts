@@ -3,6 +3,7 @@
 // numbers in their four places with the pages' count.
 import { t, type MessageKey } from "../i18n";
 import { entriesLook } from "./contents/contents";
+import { numbered } from "./pageNumbers";
 import { choices } from "./wordObjects";
 import { quietly, type Do, type Doing, type Line } from "./types";
 
@@ -57,16 +58,6 @@ export const crossReferenceLine: Line = {
   sub: [{ label: "insert.crossReferenceIn", do: crossReference }, rewords("insert.crossReferencesRefresh", "references.updateFields", { all: true })],
 };
 
-type Section = { titlePage?: boolean };
-/**
- * A page number at the head or foot of the pages, at the right; from the second page on, the first page's own header
- * and footer left without it (Word's different first page), from the first, the same on all.
- */
-const numbered = (head: boolean, second: boolean): Do => async (doing) => {
-  const { titlePage } = ((await doing.run("layout.section", {})) ?? {}) as Section;
-  if (Boolean(titlePage) !== second) await doing.run("layout.differentFirstPage");
-  await doing.run("insert.pageNumber", { position: head ? "top" : "bottom", align: "right" });
-};
 /** Page numbers' More options, as Format › Page numbers opens it too: how they are written and where they start. */
 export const numberFormat: Do = (doing: Doing) => doing.ask({
   title: "insert.numberFormat",
@@ -78,11 +69,12 @@ export const numberFormat: Do = (doing: Doing) => doing.ask({
 });
 /** Insert › Page elements › Page numbers: four tiles, more options, and the count of the pages. */
 export const pageNumbers: Line[] = [
-  { label: "insert.pageNumbers", drawn: { columns: 2, tiles: [
-    { label: "number.headerAll", picture: "headerAll", do: numbered(true, false) },
-    { label: "number.headerSecond", picture: "headerSecond", do: numbered(true, true) },
-    { label: "number.footerAll", picture: "footerAll", do: numbered(false, false) },
-    { label: "number.footerSecond", picture: "footerSecond", do: numbered(false, true) },
+  // Where the caret isn't on the first page, it goes there and back.
+  { label: "insert.pageNumbers", finishing: ["edit.goto", "select.range"], drawn: { columns: 2, tiles: [
+    { label: "number.headerAll", picture: "headerAll", do: numbered("header", false) },
+    { label: "number.headerSecond", picture: "headerSecond", do: numbered("header", true) },
+    { label: "number.footerAll", picture: "footerAll", do: numbered("footer", false) },
+    { label: "number.footerSecond", picture: "footerSecond", do: numbered("footer", true) },
   ] } },
   { label: "insert.pageNumberOptions", do: numberFormat },
   "line",

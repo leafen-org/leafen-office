@@ -1,5 +1,5 @@
 diff --git a/crates/doc-binary/src/table.rs b/crates/doc-binary/src/table.rs
-index cbc1700..6747fbb 100644
+index cbc17002..6747fbb9 100644
 --- a/crates/doc-binary/src/table.rs
 +++ b/crates/doc-binary/src/table.rs
 @@ -48,6 +48,8 @@ const T_VERT_ALIGN: u16 = 0xD62C;
@@ -107,10 +107,10 @@ index cbc1700..6747fbb 100644
          rows.clear();
      }
 diff --git a/crates/doc-binary/src/tests.rs b/crates/doc-binary/src/tests.rs
-index 346efa0..3ff3376 100644
+index 25d245b8..83e2b959 100644
 --- a/crates/doc-binary/src/tests.rs
 +++ b/crates/doc-binary/src/tests.rs
-@@ -2686,6 +2686,8 @@ fn a_cells_own_lines_merges_and_alignment_are_read() {
+@@ -3041,6 +3041,8 @@ fn a_cells_own_lines_merges_and_alignment_are_read() {
      assert_eq!(cell(1, 1).borders, None, "a line of no kind says nothing");
      assert_eq!([cell(0, 0).vmerge, cell(1, 0).vmerge], [VMerge::Restart, VMerge::Continue]);
      assert_eq!([cell(0, 0).valign, cell(0, 1).valign, cell(1, 1).valign], [None, Some(VAlign::Center), Some(VAlign::Bottom)]);

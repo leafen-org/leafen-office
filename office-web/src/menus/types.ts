@@ -11,6 +11,7 @@ import type { MessageKey } from "../i18n";
 import type { NotMade } from "../making";
 import type { Special } from "./carriedCells";
 import type { Chip, ChipKind } from "./chipSources";
+import type { Drawn } from "./drawnShape";
 import type { FileResource } from "../filesWire.generated";
 
 /** How the place the person is at is written, in one shape for the three engines. */
@@ -21,8 +22,8 @@ export type Here = {
   object?: boolean;
   picture?: boolean;
   shape?: boolean;
-  /** The colours of the text and of its highlight or the cell's fill where the person is, RRGGBB; null for none set. */
-  colours?: { text?: string | null; fill?: string | null };
+  /** The colours of the text, of its highlight or the cell's or shape's fill, and of the line round it where the person is, RRGGBB; null for none set. */
+  colours?: { text?: string | null; fill?: string | null; line?: string | null };
   /** A workbook's sheets hidden, which View › Hidden sheets shows again. */
   hiddenSheets?: { index: number; name: string }[];
   bold?: boolean;
@@ -56,6 +57,8 @@ export type Here = {
   words?: boolean;
   /** They are in a table. */
   table?: boolean;
+  /** On a slide, a table is chosen or cells of it: a fill and a line are its cells' (slideCells.ts). */
+  tabled?: boolean;
   /** In a document's table: the cell is merged with others, and more than one cell is chosen. */
   merged?: boolean;
   cells?: boolean;
@@ -118,7 +121,7 @@ export type Ask = {
   /** What was said before, over the field its answer is written in: a cell's comment and its replies. */
   thread?: Spoken[];
   /** What of the window is read from the file as it opens, while the sheet is asked whether it takes the command; null where it isn't to open after all. */
-  before?: Promise<Partial<Ask> | null | undefined>;
+  before?: Promise<AskRead | null | undefined>;
   /** A link under its fields, to read more. */
   further?: Further;
   cancel?: true;
@@ -129,6 +132,8 @@ export type Ask = {
   waits?: true;
   then: (values: Record<string, string>) => unknown;
 };
+/** What of a window is read as it opens: never its `then`, by which a promise of it would take it for another, and do it. */
+export type AskRead = Partial<Omit<Ask, "then">> & { then?: never };
 
 /** What the page does to the file itself, around the engine. */
 export type Page = {
@@ -213,6 +218,8 @@ export type Doing = {
   tell?: (words: string, undo?: () => void) => void;
   /** What a workbook's keys go to, once its engine has the presses and keys before this: a chart, a picture or a shape chosen, words being written, or the cells. */
   keysTo?: () => Promise<"object" | "writing" | "cells">;
+  /** Whether the sheet shown takes a command, which is said where it doesn't (protectedSheet.ts). */
+  takes?: (command: string) => Promise<boolean>;
   /** Edit › Find and replace (FindReplace.tsx), what is sought filled in where given. */
   findReplace: (text?: string) => void;
   /** Opens the page's link box (LinkBox.tsx) over what is chosen, with the address its link has now, if one is changed. */
@@ -221,6 +228,10 @@ export type Doing = {
   emoji?: () => unknown;
   /** Parts the text of the cells chosen into columns, the box of its separators under them (SplitBox.tsx). */
   split?: () => unknown;
+  /** Opens the box of a sheet's filter under the heading a cell is, null for none (filterBox/useFilterBox.tsx), what is typed from now on the box's; where there is none, does what comes `orElse`. */
+  filterBox?: (heading: Promise<string | null>, orElse: () => Promise<unknown>) => Promise<void>;
+  /** Names the sheet shown anew over its tab, pressed there (tabName/useTabName.tsx). */
+  sheetName?: (press: { canvas: HTMLCanvasElement; x: number }) => Promise<void>;
   /** Opens a sheet's note box (NoteBox.tsx) by the cell chosen. */
   note: () => void;
   /** Runs a command that answers with a file in another format, for the person to keep, named as download.ts says. */
@@ -245,8 +256,8 @@ export type Doing = {
   driveFile?: (types: string[], title: MessageKey, then: (file: DriveFile, bytes: Uint8Array) => unknown, own?: OwnFiles) => void;
   /** One read from an address, as Insert › Image › By URL (UrlPicture.tsx). */
   urlPicture?: (then: (picture: Picture) => unknown) => void;
-  /** A line drawn on a presentation's slide with the pointer, as Insert › Line › Curve, Polyline and Scribble, or a text box (SlideDrawing.tsx). */
-  draw?: (kind: "curve" | "polyline" | "scribble" | "textBox") => void;
+  /** A line drawn on a presentation's slide with the pointer, a text box or a shape (SlideDrawing.tsx). */
+  draw?: (what: Drawn) => void;
   paste: (plain: boolean) => void;
   /** A workbook's Paste special (pasteCells.ts), whichever tab or program what is pasted was copied in. */
   pasteSpecial?: (special: Special) => unknown;
@@ -272,7 +283,7 @@ export type ChipWindows = {
   /** A window of its own over the file: a document's Review suggested edits (EditorReview.tsx), its spelling and grammar
       (SpellingCard.tsx), its Page setup and Page orientation (PageSetupWindow.tsx), a presentation's Edit guides (GuidesWindow.tsx),
       Page setup (SlideSizeWindow.tsx), Header and footer (DeckFooterWindow.tsx) and Import slides (ImportSlides.tsx), Word's Font settings (FontWindow.tsx). */
-  window?: (which: "guides" | "review" | "spelling" | "pageSetup" | "orientation" | "slideSize" | "footer" | "slides" | "font") => void;
+  window?: (which: "guides" | "review" | "spelling" | "pageSetup" | "orientation" | "slideSize" | "footer" | "numbers" | "slides" | "font") => void;
   /** A presentation's Print preview (SlidesPreview.tsx): its pages made by the engine's print, kept by `give`. */
   preview?: (make: (printed: object) => Promise<Uint8Array>, give: (bytes: Uint8Array) => void) => void;
   /** Import chart (ChartImport.tsx) over a spreadsheet of the drive chosen; `back` chooses another. */
@@ -334,6 +345,8 @@ export type Line =
       finishing?: string[];
       /** A mark before the line's words, where it helps: a shape's outline. */
       mark?: ToolIcon;
+      /** A dot of a colour in the mark's place, RRGGBB: what the line's words name. */
+      dot?: string;
       /** On, a marked line is ticked at its end in the menu bar's lists too, as a presentation's modes. */
       endCheck?: true;
       on?: (here: Here, page: Page) => boolean;
@@ -359,6 +372,8 @@ export type Line =
         theme?: "sheets" | "slides";
         /** A slide's fill: the Gradient tab beside the Solid one. */
         gradient?: (gradient: Gradient) => Do;
+        /** Where nothing chosen takes one, the tab is greyed. */
+        gradientOff?: (here: Here) => boolean;
       };
       /** A grid of marks to pick one of: each shown as its first, picked as its second. */
       symbols?: { chars: [string, string][]; pick: (value: string) => Do };
@@ -394,7 +409,9 @@ export type Tool =
       own?: true;
       /** With a list too, a split button: the action, and beside it a narrow one opening the list, greyed alone where `listOff`. */
       lines?: Lines; listLabel?: MessageKey; listOff?: (here: Here) => boolean }
-  | { icon: ToolIcon; label: MessageKey; lines: Lines; off?: (here: Here) => boolean }
+  | { icon: ToolIcon; label: MessageKey; lines: Lines; on?: (here: Here) => boolean; off?: (here: Here) => boolean;
+      /** The colour where the person is, shown as the bar under the mark; null for none. */
+      colour?: (here: Here) => string | null | undefined }
   | { shown: (here: Here) => string; label: MessageKey; width: number; lines: Lines; off?: (here: Here) => boolean;
       /** What it shows is Leafen's own word (a zoom's "Fit"), so it is as wide as the word where a language has a longer one. */
       fits?: true;
@@ -409,8 +426,8 @@ export type Tool =
       /** The keys the smaller and larger buttons say they answer. */
       lessKeys?: string; moreKeys?: string }
   /** What the bar tells and nothing does, as 'View only' for one who reads. */
-  /** What the file is to the person, as the 'View only' pill, or, where they may comment on it, 'Comment only'; with `ask`, pressed it offers to ask for edit access. */
-  | { told: MessageKey; comments?: true; ask?: Do }
+  /** What the file is to the person, as the 'View only' pill, or, where they may comment on it, 'Comment only'; with `ask`, pressed it offers to ask for edit access, by a button of its own colour in a presentation (`deck`). */
+  | { told: MessageKey; comments?: true; deck?: true; ask?: Do }
   /** The lock of a locked file, for who may let go of it, in the pill's place (fileLock.tsx). */
   | { lock: ReactNode };
 

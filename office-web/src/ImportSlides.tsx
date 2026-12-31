@@ -7,7 +7,7 @@ import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { base64Of } from "./base64";
 import { t } from "./i18n";
 import { OpenFile } from "./OpenFile";
-import { engineBase } from "./packages";
+import { engineBase, takenByEngine } from "./packages";
 import { Thumbnail, useThumbnails } from "./deckParts";
 import { Said, saidOf } from "./refusals";
 import "./chart-import.css";
@@ -32,7 +32,7 @@ export function ImportSlides({ engine, ran, onRefused, onClose }: { engine: Engi
     setReading(true);
     void (async () => {
       const read = new Uint8Array(await (await file()).arrayBuffer());
-      const data = await base64Of(new Blob([read]));
+      const data = await base64Of(new Blob([(await takenByEngine("pptx", read)) as BlobPart]));
       const { slides } = (await engine("slide.reuseList", { name, data }).catch(() => Promise.reject(new Said(t("importSlides.unread", { name }))))) as { slides: { title: string }[] };
       bytes.current = () => read;
       setDeck({ name, bytes: read, data, titles: slides.map(({ title }) => title) });

@@ -5,7 +5,7 @@
 <p align="center"><b>The open-source Google Docs alternative.</b><br>
 Made to take your Word, Excel and PowerPoint files just as they are.</p>
 
-<p align="center"><sub>Version 0.11.0 · comes with Leafen 1.0.0</sub></p>
+<p align="center"><sub>Version 0.11.1 · comes with Leafen 1.0.2</sub></p>
 
 <p align="center">
   <a href="https://leafen.org"><b>Download</b></a> ·

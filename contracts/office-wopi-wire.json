@@ -14,6 +14,7 @@
     { "goName": "renameFile", "tsName": "renameFile", "name": "RenameFile", "http": { "method": "POST", "path": "/office/wopi/files/{fileId}" }, "answer": "RenameFileResponse" },
     { "goName": "deleteFile", "tsName": "deleteFile", "name": "DeleteFile", "http": { "method": "POST", "path": "/office/wopi/files/{fileId}" } },
     { "goName": "letGo", "tsName": "letGo", "name": "LeafenLetGo", "http": { "method": "POST", "path": "/office/wopi/files/{fileId}" } },
+    { "goName": "savedIn", "tsName": "savedIn", "name": "LeafenSavedIn", "http": { "method": "POST", "path": "/office/wopi/files/{fileId}" } },
     { "goName": "restoreVersion", "tsName": "restoreVersion", "name": "LeafenRestoreVersion", "http": { "method": "POST", "path": "/office/wopi/files/{fileId}" } }
   ],
   "records": [

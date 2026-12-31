@@ -19,7 +19,7 @@ export function leftBy(now: AtOnce["now"], keep: (bytes: Uint8Array, beside?: En
   const give = (bytes: Uint8Array | null, clean: boolean): void => {
     const own = bytes !== inDrive() && bytes;
     if (own || !entered) changed();
-    if (own && keep(own, entered && [entered.whole()])) {
+    if (own && keep(own, entered?.whole())) {
       entered?.wentWhole();
       isKept = () => !landsLate();
       return;

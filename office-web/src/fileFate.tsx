@@ -34,13 +34,14 @@ import { hearServer } from "@leafen/shared-web/openOnServer";
 import { ownPlaceLink } from "@leafen/shared-web/ownPlaces";
 import { fileNameInLine, shownFileName } from "@leafen/shared-web/fileNames";
 import { joinSentences } from "@leafen/shared-web/sentenceGap";
-import type { Leaving } from "./AccountMenu";
+import type { Leaving, Unsaved } from "./AccountMenu";
 import { copyVersion, driveGet, folderOf, trash } from "./api";
 import { copyName } from "./copyName";
 import { downloadUnsaved } from "./download";
 import { putDraftsIn } from "./drafts";
 import { DriveDialog, type Folder } from "./DriveDialog";
-import { forgetEntered } from "./enteredCells";
+import { forgetEntered } from "./enteredKept";
+import { forgetTyped } from "./typedAhead";
 import { holdKeys } from "./holdKeys";
 import { t } from "./i18n";
 import { editorAddress, engineOf, homeAddress, homeOf, kindInfo } from "./kinds";
@@ -61,7 +62,7 @@ export type FateFacts = FileApproved & { name?: string; mimeType?: string; trash
 export type MayComment = { canComment?: boolean; canReadRevisions?: boolean; leafenCommentsUnlocked?: boolean };
 type Fate = { kind: "here" } | { kind: "trashed"; mine: boolean } | { kind: "lost"; locked: boolean; /** Its lock was let go of since. */ free?: boolean };
 type Kept = Went | "nothing" | "lost" | null;
-type Unsent = { bytes: Uint8Array; name: string } | null;
+type Unsent = (Pick<Unsaved, "bytes" | "name"> & Partial<Unsaved>) | null;
 
 const FIELDS = "name,mimeType,trashed,headRevisionId,contentRestrictions(readOnly),capabilities(canEdit,canTrash,canRemoveContentRestriction,canComment,canReadRevisions,leafenCommentsUnlocked,canDownload),leafenPagesWanted";
 /** What an editor whose file was let go of still has to save, or to let go of. */
@@ -199,12 +200,14 @@ export function useFileFate({ user, fileId, name, facts, phase, released, state,
       if (all) return void (live && (setKept("nothing"), await readOn(true)));
       // What the drive hasn't of what was changed here, as the editor has it now: a save on its way, or waiting its turn
       // behind one, has it too. Else the save that failed leaves what it had a moment after it does.
-      let left = await at?.unsaved().catch(() => null);
+      let left: Unsent | undefined = await at?.unsaved().catch(() => null);
       for (let wait = 0; wait < 20 && !left && !now.current.unsent; wait++) await pause(50);
       left ??= now.current.unsent;
-      const copy = left ? await keepInCopy(user, fileId, left.bytes, left.name, facts?.mimeType ?? "", await localeSaved(engineOf(facts?.mimeType ?? "", left.name)), held.current) : "lost";
-      // A workbook's cells kept here till a save had them are in the copy now, or waiting with it.
-      if (copy !== "lost") await Promise.all([forgetEntered(user, fileId), letGoHere(user, fileId)]);
+      // A workbook's cells kept here till a save had them, and a document's last words, are in the copy, or waiting with it, from the moment that is.
+      const copied = async () => (await left?.copied?.(), await Promise.all([forgetEntered(user, fileId), forgetTyped(user, fileId), letGoHere(user, fileId)]));
+      const copy = left
+        ? await keepInCopy(user, fileId, left.bytes, left.name, facts?.mimeType ?? "", await localeSaved(engineOf(facts?.mimeType ?? "", left.name)), held.current, left.id, copied)
+        : "lost";
       if (!live) return;
       setLeft(left);
       setKept(copy);

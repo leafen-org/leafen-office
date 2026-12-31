@@ -10,6 +10,7 @@ import { fromStart } from "@leafen/shared-web/readingSides";
 import { entered } from "./entered";
 import { spokenBundle, t, type MessageKey } from "./i18n";
 import { labelled } from "./joined";
+import { ListPick } from "./ListPick";
 import { approvedVersions, dayOf, stretches, versionNameLongest, whenOf, type Version } from "./versions";
 
 type Shown = "all" | "named" | "approvals";
@@ -110,12 +111,9 @@ export function VersionList({ fileId, versions, chosen, naming, language, highli
   return (
     <aside className="versions-list" aria-label={t("editor.versions")}>
       <h2>{t("editor.versions")}</h2>
-      <span className="select versions-shown">
-        <select value={shown} aria-label={t("versions.shown")} onChange={(event) => setShown(event.target.value as Shown)}>
-          {choices.map((choice) => <option key={choice.shown} value={choice.shown}>{t(choice.label)}</option>)}
-        </select>
-        <CaretDownIcon size={16} />
-      </span>
+      <ListPick className="select versions-shown" value={shown} aria-label={t("versions.shown")} onChange={(event) => setShown(event.target.value as Shown)}>
+        {choices.map((choice) => <option key={choice.shown} value={choice.shown}>{t(choice.label)}</option>)}
+      </ListPick>
       {(versions === null || (shown === "approvals" && !approved)) && <p className="muted">{t("app.loading")}</p>}
       {shown === "approvals" && approved && !days.length && (
         <div className="versions-none">

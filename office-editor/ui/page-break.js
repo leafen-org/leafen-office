@@ -10,11 +10,17 @@
 // words put it there, and so did the arrows. So the caret comes to rest before the break, an arrow goes on past it, and
 // Delete there takes what one Backspace at the new page's start does.
 //
-// In a table's cell, a header or a note, where a page can't be broken, the engine does what it does. A document that came
-// with words on both sides of a break in one paragraph keeps them so.
+// In a table's cell nothing is broken: the engine put a break among the cell's words, where no page ends by it, so neither
+// it nor what is chosen there is touched, and one a file came with stays. In a header or a note the engine does what it
+// does. A document that came with words on both sides of a break in one paragraph keeps them so.
 
 const isBreak = (command, params) => command === "text.pageBreak" || command === "insert.pageBreak" || (command === "layout.break" && params?.kind === "page");
+/** And a column. A section's break the engine refuses in a cell itself, and the page sends it with what the section is then given, all at that moment, for one undo (oneUndo.ts): it goes at once. */
+const breaks = (command, params) => isBreak(command, params) || command === "text.columnBreak" || (command === "layout.break" && params?.kind === "column");
 const inBody = ({ story, path }) => story === "body" && path.length === 1;
+const inCell = ({ path }) => path.length > 1;
+/** Whether a page broken over what is chosen from one place to another ends the paragraph there too. */
+export const endsBroken = (one, other) => inBody(one) && inBody(other);
 const bytes = new TextEncoder();
 const mark = "\f";
 const unlike = (one, other) => JSON.stringify(one.props) !== JSON.stringify(other.props);
@@ -24,7 +30,8 @@ export function breaksEndParagraphs(control) {
   const run = control.execute;
   const breakHere = async (...asked) => {
     const { anchor, focus } = await run.call(control, "document.selection", {});
-    if (!inBody(anchor) || !inBody(focus)) return run.call(control, ...asked);
+    if (inCell(anchor) || inCell(focus)) return undefined;
+    if (!isBreak(...asked) || !endsBroken(anchor, focus)) return run.call(control, ...asked);
     const line = { story: "body", path: [Math.min(anchor.path[0], focus.path[0]) + 1], off: 0 };
     // Put where it is, the caret ends the step of whatever was typed there: what comes after is one of its own to undo.
     const [, , now] = await Promise.all([
@@ -37,7 +44,7 @@ export function breaksEndParagraphs(control) {
   /** The break on its way: another, by the key pressed twice, goes where that one leaves the caret. */
   let last = Promise.resolve();
   control.execute = (command, params, ...rest) => {
-    if (!isBreak(command, params)) return run.call(control, command, params, ...rest);
+    if (!breaks(command, params)) return run.call(control, command, params, ...rest);
     const broken = last.then(() => breakHere(command, params, ...rest));
     last = broken.catch(() => undefined);
     return broken;

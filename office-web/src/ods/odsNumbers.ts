@@ -5,14 +5,12 @@
 import { oldPalette } from "./xlsxLooks";
 import { escaped } from "./odsText";
 
-/** The formats a workbook names by number alone, as the program writes them out. */
+/** The formats a workbook names by number alone that every region has alike, as the program writes them out. */
 const builtin: Record<number, string> = {
   0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??", 14: "yyyy-mm-dd",
   15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "yyyy-mm-dd h:mm",
-  27: 'yyyy"년" mm"월" dd"일"', 28: "mm-dd", 29: "mm-dd", 30: "mm-dd-yy", 31: 'yyyy"년" mm"월" dd"일"', 32: 'h"시" mm"분"', 33: 'h"시" mm"분" ss"초"',
-  34: "yyyy-mm-dd", 35: "yyyy-mm-dd", 36: 'yyyy"년" mm"월" dd"일"', 37: "#,##0 ;(#,##0)", 38: "#,##0 ;[Red](#,##0)", 39: "#,##0.00;(#,##0.00)",
-  40: "#,##0.00;[Red](#,##0.00)", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mmss.0", 48: "##0.0E+0", 49: "@", 50: 'yyyy"년" mm"월" dd"일"', 51: "mm-dd",
-  52: "mm-dd", 53: "mm-dd", 54: "mm-dd", 55: 'h"시" mm"분"', 56: 'h"시" mm"분" ss"초"', 57: 'yyyy"년" mm"월" dd"일"', 58: "mm-dd",
+  37: "#,##0 ;(#,##0)", 38: "#,##0 ;[Red](#,##0)", 39: "#,##0.00;(#,##0.00)",
+  40: "#,##0.00;[Red](#,##0.00)", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mmss.0", 48: "##0.0E+0", 49: "@",
 };
 
 /** A cell format's number format, by its number and the code the workbook gives it. */

@@ -18,10 +18,12 @@ import { tellShown } from "./engine-shows.js";
 import { keepWritingFromEngine } from "./writing-kept.js";
 import { pressesAsMade } from "./presses-as-made.js";
 import { movesOnceLetGo } from "./moves-in-order.js";
+import { barsTakeNoKeys } from "./bars.js";
 import { keysAfterPresses } from "./keys-after-press.js";
 import { formulaOverSheets } from "./formula-over-sheets.js";
 import { namesEndInField } from "./name-fields.js";
 import { keepFieldKeys } from "./pane-keys.js";
+import { watchOver } from "./over-cells.js";
 import { sendCommentsByKeys } from "./card-keys.js";
 import { keepMarks } from "./comment-marks.js";
 import { drawAfterCommands, drawBetweenLetterAndKey } from "./late-keys.js";
@@ -29,22 +31,26 @@ import { breaksEndParagraphs } from "./page-break.js";
 import { drawsWhileAsked, drawUnseen } from "./unseen.js";
 import { keepNotes } from "./notes-kept.js";
 import { fingersPressOnce } from "./finger-once.js";
+import { fingersScroll } from "./finger-scrolls.js";
 import { pressLeavesNotes } from "./body-press.js";
 import { keepAltFromEngines } from "./alt-keys.js";
+import { keepKeysFromBrowser } from "./own-keys.js";
 import { keepLetterInBox } from "./letter-kept.js";
 import { noCommunityButton } from "./outside.js";
-import { readFont } from "./cff-font.js";
-import { linksAhead, readAheadOnce, readThrough, unpacked, vendor } from "./engine-files.js";
-import { drawWritten, readForWords, readOwnAhead } from "./font-files.js";
+import { readFace } from "./latin-face.js";
+import { lineIsDear, linksAhead, readAheadOnce, readThrough, unpacked, vendor } from "./engine-files.js";
+import { cellsDrawnIn, drawSaved, drawWritten, readForWords, readOwnAhead } from "./font-files.js";
 import { fontsAhead } from "./fonts.js";
 import { hearWriting } from "./written-letters.js";
 import { readWorkbook, weighFromWorkbook, weighRichRuns } from "./pdf-cells.js";
-import { withEmbeddedLetters, withLetterFonts } from "./pdf-fonts.js";
+import { withEmbeddedLetters } from "./pdf-fonts.js";
+import { setByCells } from "./pdf-kit.js";
 import { shapingAhead } from "./pdf-shaping.js";
 import { keepEndings, tellUnchecked } from "./spelling.js";
 
 export { readFilesWith } from "./engine-files.js";
 export { addFonts, readFonts, readFontsAsTheyCome } from "./font-files.js";
+export { drawsSeldomWhile } from "./late-keys.js";
 
 /**
  * The engine for each format: its build, as ui/vendor holds it. The word
@@ -53,27 +59,27 @@ export { addFonts, readFonts, readFontsAsTheyCome } from "./font-files.js";
  * are handed what a file needs of them (fonts.js), TrueType and OpenType as
  * published; the spreadsheet has Hangul and takes only the faces as wide as
  * the Office fonts its cells name, which its web build has none of.
- * The PDF the spreadsheet prints sets every letter outside its standard
- * fonts in one font it doesn't embed, without Hangul and much else; before
- * Leafen prints it, it gets the part of the presentations' Noto Sans KR its
- * text draws, embedded, and of Noto Sans, Noto Sans Thai and Noto Sans
- * Devanagari for the letters that lacks (ui/vendor, kept compressed), and
- * fonts that have the rest where there are such (`printable`, pdf-fonts.js),
- * a bold cell's in the bold faces and an italic one's slanted; the other two
- * embed the fonts they were handed.
+ * The PDF the spreadsheet prints is set in the standard fonts, not embedded,
+ * and measured by them, with every letter outside them in one font without
+ * Hangul and much else; before Leafen prints it, each cell's text is set anew
+ * in the faces the cell is drawn in on the screen, at their widths and
+ * embedded (`printable`, pdf-kit.js), and other text in the faces as wide as
+ * the standard fonts, its letters outside them in the presentations' Noto Sans
+ * KR, and in Noto Sans, Noto Sans Thai and Noto Sans Devanagari for those that
+ * lacks (pdf-fonts.js); the other two engines embed the fonts they were handed.
  */
 export const engines = {
-  docx: { app: "wordcraft", version: "0.21.0", build: "5655c4ed318eee5e" },
+  docx: { app: "wordcraft", version: "0.22.0", build: "d87111a43820759f" },
   xlsx: { app: "gridcraft", version: "0.20.0", build: "1bd1af4067a6ee56", printable: printableSheet },
   pptx: { app: "deckcraft", version: "0.20.0", build: "d2759f88871dba81" },
 };
 
 /**
- * The fonts the spreadsheet's PDF embeds, in the order a letter looks for
- * itself in them, each its regular and its bold face: the presentations'
- * Noto Sans KR (Hangul, kana, han characters, Cyrillic and much of Greek),
- * then Noto Sans (Latin, Greek and Cyrillic whole), Noto Sans Thai and Noto
- * Sans Devanagari.
+ * The fonts the letters go in that a cell's own faces lack, or that are in no
+ * cell, in the order a letter looks for itself in them, each its regular and
+ * its bold face: the presentations' Noto Sans KR (Hangul, kana, han
+ * characters, Cyrillic and much of Greek), then Noto Sans (Latin, Greek and
+ * Cyrillic whole), Noto Sans Thai and Noto Sans Devanagari.
  */
 const sheetFaces = [
   ["noto-sans-kr-2.004/NotoSansKR-Regular.otf", "noto-sans-kr-2.004/NotoSansKR-Bold.otf"],
@@ -88,8 +94,8 @@ const sheetFonts = new Map();
 /** A face of ui/vendor, read, with its file, which the print shapes Devanagari and Thai in (pdf-shaping.js); null where it can't be. */
 function sheetFont(file) {
   if (!sheetFonts.has(file)) {
-    sheetFonts.set(file, unpacked(file, "font/otf").then((answer) => answer.arrayBuffer()).then((buffer) => {
-      const font = readFont(new Uint8Array(buffer));
+    sheetFonts.set(file, unpacked(file, "font/sfnt").then((answer) => answer.arrayBuffer()).then((buffer) => {
+      const font = readFace(new Uint8Array(buffer), /([^/]+)\.\w+$/u.exec(file)[1]);
       return font && Object.assign(font, { file: buffer });
     }));
   }
@@ -100,19 +106,18 @@ function sheetFont(file) {
 }
 
 /**
- * The spreadsheet's PDF with its letters in fonts that have them: embedded
- * where a font has them, in its bold face where their cell is bold and
- * slanted where it is italic — which the cell's own standard-font text
- * tells, else `control`, the engine, from the workbook (pdf-cells.js). The
- * bold faces are read only for a print with a bold cell; a font that can't
- * be read leaves its letters to the next, and without Noto Sans KR the
- * letters keep the fonts of their language.
+ * The spreadsheet's PDF with its text in fonts that have it, embedded: a
+ * cell's as the screen has it, and the rest, a chart's or a page's head,
+ * where the engine set it — in a bold face where its own standard-font text
+ * is bold, slanted where that is, or as `control`, the engine, says of the
+ * workbook (pdf-cells.js). `asked` is what the engine was asked to print. A
+ * font that can't be read leaves its letters to the next.
  */
-async function printableSheet(pdf, control) {
+async function printableSheet(pdf, control, asked = null) {
   shapingAhead(pdf);
-  const fonts = await Promise.all(sheetFaces.map(([regular]) => sheetFont(regular)));
-  if (!fonts[0]) return withLetterFonts(pdf);
-  return withEmbeddedLetters(pdf, fonts, async (pages) => {
+  let fonts = [];
+  const regular = async () => (fonts = await Promise.all(sheetFaces.map(([face]) => sheetFont(face))));
+  return withEmbeddedLetters(pdf, regular, async (pages) => {
     await weighRichRuns(pages, control).catch(() => undefined);
     const open = pages.map(({ styles }) => styles.includes(null));
     if (control && open.includes(true)) {
@@ -123,7 +128,7 @@ async function printableSheet(pdf, control) {
     const bold = styles.some((page) => page.some((style) => style?.bold));
     if (!bold && !styles.some((page) => page.some((style) => style?.italic))) return null;
     return { styles, bold: bold ? await Promise.all(sheetFaces.map(([, face], index) => (fonts[index] ? sheetFont(face) : null))) : null };
-  });
+  }, control ? (pages) => setByCells(pages, control, asked, { load: sheetFont, drawn: cellsDrawnIn, others: sheetFaces }) : null);
 }
 
 /**
@@ -165,18 +170,17 @@ const aheadOrder = ["docx", "xlsx", "pptx"];
  * than 10 MB, and each engine is several times that.
  */
 export function readAhead(language, kinds = aheadOrder) {
-  const line = navigator.connection;
-  if (line?.saveData || /2g|3g/u.test(line?.effectiveType ?? "")) return;
-  const fonts = fontsAhead(language).map((file) => new URL(file, vendor).href);
+  if (lineIsDear()) return;
+  const addressesOf = (files) => files.map((file) => new URL(file, vendor).href), fonts = addressesOf(fontsAhead(language)), rest = addressesOf(fontsAhead(language, true));
   if (!linksAhead()) {
     const after = () => {
-      const font = fonts.shift();
+      const font = fonts.shift() ?? rest.shift();
       if (font) void readThrough(font).then(after);
     };
     return after();
   }
   for (const font of fonts) void readAheadOnce(font);
-  const addresses = [...new Set([...kinds, ...aheadOrder])].filter((kind) => engines[kind]).map((kind) => engineAddress(engines[kind]));
+  const addresses = [...[...new Set([...kinds, ...aheadOrder])].filter((kind) => engines[kind]).map((kind) => engineAddress(engines[kind])), ...rest];
   const next = async () => {
     const address = addresses.shift();
     if (!address) return;
@@ -249,6 +253,9 @@ export async function startEngine(engine, canvas, on) {
   }
   // A letter written that none of the file's fonts has is drawn once a font that has it came. The spreadsheet has its own.
   if (app !== "gridcraft") {
+    canvas.addEventListener(`${app}:save`, ({ detail }) => {
+      if (detail?.bytes && /\.(?:docx|pptx)$/iu.test(detail.name ?? "")) void drawSaved(globalThis[app], new Uint8Array(detail.bytes)).catch(() => undefined);
+    });
     canvas.addEventListener(`${app}:ready`, () => {
       const control = globalThis[app];
       hearWriting(control, () => globalThis[app], (words) => void drawWritten(control, words).catch(() => undefined), readForWords);
@@ -260,17 +267,21 @@ export async function startEngine(engine, canvas, on) {
   // Two presses are as far apart as they were made, and the wheel turns what is under the mouse.
   pressesAsMade(canvas);
   movesOnceLetGo(canvas);
+  // A press on a bar the file is scrolled by takes the keys from nothing of the page's.
+  barsTakeNoKeys(app, canvas, () => globalThis[app]);
   // The keys are the document's again after a press beside its words, and a formula's over another sheet.
   keysAfterPresses(app, canvas, () => globalThis[app]);
   formulaOverSheets(app, canvas, () => globalThis[app]);
   // Nor does the key that ends a sheet's or a range's name go on to the cells.
   namesEndInField(app, canvas, () => globalThis[app]);
-  // Nor does a key to underline take away what is being written in a cell or a comment.
+  // Nor does a key to underline take away what is being written in a cell or a comment: a cell has the look it is for.
   keepFieldKeys(app, canvas, () => globalThis[app]);
   // What comes right after a paste comes after it, however slowly the engine draws: heard before all that follows here.
   keepKeysInOrder();
   // Alt doesn't have it wait for a ribbon's key tips, nor write a character with a number of the row above the letters.
   keepAltFromEngines();
+  // Nor is what it does by a key done by the browser too.
+  keepKeysFromBrowser(app);
   // Nor does it empty its box under a letter being put together, and a key that ends a letter comes after it.
   keepLetterInBox(canvas);
   drawBetweenLetterAndKey(app);
@@ -285,14 +296,18 @@ export async function startEngine(engine, canvas, on) {
     if (app === "wordcraft" && globalThis[app]) (keepMarks(globalThis[app]), breaksEndParagraphs(globalThis[app]));
     // A presentation's notes are in what is saved, shown or printed of it, and told of as they are written.
     if (app === "deckcraft") keepNotes(canvas, globalThis[app]);
-    // A finger's press is one press there, and not two.
-    if (app === "deckcraft") fingersPressOnce(canvas);
+    // A finger's press is one press to it, and not two; and one that goes over a document or a list of slides scrolls it.
+    fingersPressOnce(canvas);
+    if (globalThis[app]) fingersScroll(app, canvas, globalThis[app]);
     // A press on a document's page is one on its body, whatever note or header is being written.
     if (app === "wordcraft") pressLeavesNotes(canvas, globalThis[app]);
     // Whoever has to know what it shows is told as it may have changed.
     if (globalThis[app]) tellShown(globalThis[app], canvas);
-    // And of what the spreadsheet refuses by itself, which it says in English.
-    if (app === "gridcraft" && globalThis[app]) tellRefused(globalThis[app], canvas);
+    // And of what the spreadsheet refuses by itself, which it says in English; and what is chosen over its cells is known, for the keys that are theirs.
+    if (app === "gridcraft" && globalThis[app]) {
+      tellRefused(globalThis[app], canvas);
+      watchOver(globalThis[app]);
+    }
     // And of the words of a document it passed over, whose spelling it knows of English alone.
     if (app === "wordcraft" && globalThis[app]) {
       keepEndings(globalThis[app]);

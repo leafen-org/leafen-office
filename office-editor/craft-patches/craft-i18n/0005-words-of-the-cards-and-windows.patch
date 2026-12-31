@@ -673,6 +673,62 @@ index f9fe70e..040feb0 100644
 +	Heading text	제목 텍스트
 +	Moved from:	옮기기 전:
 +	Moved to:	옮긴 후:
+diff --git a/locales/ko/wordcraft.tsv b/locales/ko/wordcraft.tsv
+index 826c459..2a171e6 100644
+--- a/locales/ko/wordcraft.tsv
++++ b/locales/ko/wordcraft.tsv
+@@ -2616,3 +2616,51 @@ preview	Title	제목
+ 	AutoCorrect Options…	자동 고침 옵션…
+ 	More options	옵션 더 보기
+ 	The document or selection changed. Check again to continue.	문서나 선택 영역이 바뀌었습니다. 계속하려면 다시 검사하세요.
++# Leafen: what a formatting change is of, by the names the engine has had for them since 0.22.0.
++	Adjust right indent for document grid	문서 격자에 맞춰 오른쪽 들여쓰기 조정
++	Automatic space after	단락 뒤 간격 자동
++	Automatic space before	단락 앞 간격 자동
++	Break Latin words at line end	줄 끝에서 라틴 단어 나누기
++	Comma above	쉼표를 위에
++	Circle above	원을 위에
++	Complex script	복합 문자
++	Complex-script bold	복합 문자 굵게
++	Complex-script font	복합 문자 글꼴
++	Complex-script italic	복합 문자 기울임꼴
++	Complex-script language	복합 문자 언어
++	Complex-script size	복합 문자 크기
++	Contextual	문맥
++	Discretionary	임의
++	Dot above	점을 위에
++	Dot below	점을 아래에
++	East Asian font	동아시아 문자 글꼴
++	East Asian language	동아시아 언어
++	East Asian theme font	동아시아 테마 글꼴
++	Emphasis mark	강조점
++	First line (characters)	첫 줄(글자 수)
++	Hidden in web view	웹 보기에서 숨김
++	Historical	옛글자
++	Kinsoku line breaking	금칙 처리 줄 바꿈
++	Left indent (characters)	왼쪽 들여쓰기(글자 수)
++	Ligatures	합자
++	List item level	목록 항목 수준
++	Right indent (characters)	오른쪽 들여쓰기(글자 수)
++	Snap to grid	격자에 스냅
++	Space after (lines)	단락 뒤 간격(줄)
++	Space before (lines)	단락 앞 간격(줄)
++	Symbol font	기호 글꼴
++	Text alignment	텍스트 맞춤
++	{n} characters	{n}글자
++	{n} pt and above	{n}pt 이상
++# Leafen: the window of a file held in a document, and other words new in 0.22.0.
++	Comment on: {text}	댓글 단 글: {text}
++	Downloading {name}	{name} 내려받는 중
++	Embedded file	포함된 파일
++	Highlighter off	형광펜 끔
++	Opening embedded files isn't available on this system yet. Save a copy instead.	여기서는 포함된 파일을 바로 열 수 없습니다. 사본을 저장하세요.
++	Opening embedded files isn't available on this system yet. You can save a copy.	여기서는 포함된 파일을 바로 열 수 없습니다. 사본을 저장할 수 있습니다.
++	The selection changed before the embedded file could be saved. Select the object and try again.	포함된 파일을 저장하기 전에 선택이 바뀌었습니다. 개체를 고르고 다시 해 보세요.
++	This kind of file can only be saved, not opened from the document.	이 종류의 파일은 문서에서 바로 열 수 없고 저장만 할 수 있습니다.
++	This link is not a valid web or email address	올바른 웹 주소나 이메일 주소가 아닙니다.
++	This object holds {name}.	이 개체에 {name} 파일이 들어 있습니다.
++	{name} (embedded)	{name}(포함됨)
 diff --git a/locales/lv/common.tsv b/locales/lv/common.tsv
 index a01b7fa..bcd8d28 100644
 --- a/locales/lv/common.tsv

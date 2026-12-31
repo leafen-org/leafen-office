@@ -86,7 +86,7 @@ export function screenGoes(stage: HTMLElement, edited: Edited): (stop: () => unk
     await stop();
     stage.remove();
     const file = edited.file();
-    for (await sendLeft(file); await isLeft(file, now !== "saved"); await sendLeft(file)) {
+    for (await sendLeft(file, true); await isLeft(file, now !== "saved"); await sendLeft(file, true)) {
       if (now === "saved") tell("here");
       await nextTry();
     }

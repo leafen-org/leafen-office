@@ -9,6 +9,7 @@ import { CaretDownIcon, CloseIcon, GridIcon } from "@leafen/shared-web/icons";
 import { useTypedOver } from "@leafen/shared-web/typedOver";
 import { entered } from "./entered";
 import { t } from "./i18n";
+import { ListPick } from "./ListPick";
 import { Colours } from "./menus/Colours";
 import "./sheet-panels.css";
 import "./panel-parts.css";
@@ -60,9 +61,14 @@ export function PartTabs<Tab extends string>({ tabs, now, label, onChoose }: { t
   );
 }
 
-/** A range of cells, kept as Enter is pressed or the box is left; the button beside it takes the cells chosen in the sheet now. */
-export function RangeField({ label, value, chosen, onKeep }: { label: string; value: string; chosen: () => Promise<string>; onKeep: (range: string) => void }) {
-  const [typed, setTyped, given] = useTypedOver(value);
+/**
+ * A range of cells, kept as Enter is pressed or the box is left; the button beside it takes the cells chosen in the sheet now.
+ * Where its sheet has no Cancel (`goesKept`), it is kept as the sheet closes over it too.
+ */
+export function RangeField({ label, value, chosen, goesKept = false, onKeep }: {
+  label: string; value: string; chosen: () => Promise<string>; goesKept?: boolean; onKeep: (range: string) => void;
+}) {
+  const [typed, setTyped, given] = useTypedOver(value, undefined, () => { if (goesKept) keep(typed); });
   const id = useId();
   const keep = (written: string) => {
     const range = written.trim();
@@ -84,7 +90,9 @@ export function RangeField({ label, value, chosen, onKeep }: { label: string; va
 }
 
 /** A button and what it opens under it, closed by Escape, by a press elsewhere, and by a choice in it (`close`). */
-export function Opens({ className = "", label, face, children }: { className?: string; label: string; face: ReactNode; children: (close: () => void) => ReactNode }) {
+export function Opens({ className = "", label, face, disabled, children }: {
+  className?: string; label: string; face: ReactNode; disabled?: boolean; children: (close: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const whole = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -101,7 +109,9 @@ export function Opens({ className = "", label, face, children }: { className?: s
     <span ref={whole} className={`part-opens ${className}`}
       onKeyDown={(event) => open && fieldEscape(event) && (event.stopPropagation(), event.preventDefault(), close())}
       onBlur={(event) => open && event.relatedTarget && !whole.current?.contains(event.relatedTarget) && setOpen(false)}>
-      <button ref={button} type="button" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>{face}<CaretDownIcon size={14} /></button>
+      <button ref={button} type="button" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+        {face}<CaretDownIcon size={14} />
+      </button>
       {open && <div className="part-over" role="dialog" aria-label={label}>{children(close)}</div>}
     </span>
   );
@@ -130,10 +140,10 @@ export function Choice<Value extends string>({ label, value, choices, hidden, on
   return (
     <div className="part-field">
       {!hidden && <label htmlFor={id}>{label}</label>}
-      <select id={id} aria-label={hidden ? label : undefined} value={value} onChange={(event) => onChoose(event.target.value as Value)}>
+      <ListPick id={id} aria-label={hidden ? label : undefined} value={value} onChange={(event) => onChoose(event.target.value as Value)}>
         {choices.map((choice, at) => (choice === "line" ? <hr key={at} />
           : "group" in choice ? <optgroup key={at} label={choice.group}>{choice.of.map(offered)}</optgroup> : offered(choice)))}
-      </select>
+      </ListPick>
     </div>
   );
 }

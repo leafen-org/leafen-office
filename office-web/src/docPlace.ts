@@ -23,6 +23,16 @@ export async function editorSeen(control: EngineControl): Promise<Seen | null> {
   return canvasRect && pages && pageIndexes ? seenIn(pages, pageIndexes, canvasRect[1]) : null;
 }
 
+async function wheel(control: EngineControl, [left, top, width, height]: Box, dy: number): Promise<void> {
+  await control.request("ui.wheel", { x: left + width / 2, y: top + height / 2, dy });
+  await drawn();
+}
+/** Has the editor scroll by so much of the screen, down where it is under 0, as the wheel does. */
+export async function scrollBy(control: EngineControl, by: number): Promise<void> {
+  const { canvasRect } = (await inspected(control)) ?? {};
+  if (canvasRect) await wheel(control, canvasRect, by);
+}
+
 /** Has the editor show a place, unless it is where the person left it (`from`), which the editor shows still. */
 export async function seeInEditor(control: EngineControl, { page, into }: Seen, from: Seen | null): Promise<void> {
   if (from && from.page === page && Math.abs(from.into - into) < 0.01) return;
@@ -35,8 +45,7 @@ export async function seeInEditor(control: EngineControl, { page, into }: Seen, 
     const [, y, , high] = pages[near];
     const by = top - (y + (page - pageIndexes[near]) * (high + between)) - into * high;
     if (Math.abs(by) < 1) return;
-    await control.request("ui.wheel", { x: left + width / 2, y: top + height / 2, dy: by }).catch(() => undefined);
-    await drawn();
+    await wheel(control, [left, top, width, height], by).catch(() => undefined);
     if (pageIndexes[near] === page) return;
   }
 }

@@ -3,14 +3,20 @@
 // their app runs it, talked to through rhwp's editor bridge; and rhwp's core
 // to read a file's pages where it isn't edited. The studio's and rhwp's code
 // are the app's, never changed here.
+import { withPreview } from "@leafen/shared-web/hangulPreview";
 import { mendQuietFiles, openPageAgainWhole } from "@leafen/shared-web/packageFiles";
 
 import { keptIn } from "./keptIn";
 import { openStudioFrame } from "./hangulFrame";
-import { withPreview } from "./hangulPreview";
-import { RHWP_VERSION as VERSION, vendor } from "./read";
+import type { HangulLeaves, Mark } from "./hangulLeaves";
+import { drawnPage } from "./pictures";
+import { drawnInto } from "./hangulFaces";
+import { svgOf } from "./mayDraw";
+import { fontsAt, RHWP_VERSION as VERSION, vendor } from "./read";
 /** How long nothing may come of a studio that doesn't answer: not while its engine still comes, on a slow line. */
 const STUDIO_WAIT_MS = 30_000;
+/** How long a print waits at most for the pictures on its pages. */
+const PICTURES_WAIT_MS = 15_000;
 /** How long a studio says nothing at all before its files are looked at for one cut short. */
 const STUDIO_SILENT_MS = 5_000;
 
@@ -25,6 +31,8 @@ export type ToldByStudio = {
   holds?: boolean;
   keys?: string;
   pages?: { svg: string; width: number; height: number }[];
+  /** The fonts it has for them, by the file's names. */
+  fonts?: string[];
   title?: string;
   blob?: Blob;
   name?: string;
@@ -102,6 +110,8 @@ export async function openStudio(base: string, host: HTMLElement, language: stri
  * `come` hears how many bytes of its engine have come while they do.
  */
 async function startStudio(base: string, host: HTMLElement, language: string, come: (bytes: number) => void): Promise<Studio> {
+  // What it draws is taken as a picture and printed here.
+  fontsAt(base);
   const { RhwpEditor } = (await import(/* @vite-ignore */ vendor(base, `rhwp-editor-${VERSION}/index.js`))) as {
     RhwpEditor: new (frame: HTMLIFrameElement, transport: unknown) => Studio & { _waitReady: () => Promise<void> };
   };
@@ -165,28 +175,43 @@ export const isHwpx = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0
  * as the page may be gone in a moment, its words alone: its first page takes longer to draw than all the rest.
  */
 const withPreviewNow = (studio: Studio, bytes: Uint8Array, soon = false): Promise<Uint8Array> =>
-  withPreview(bytes, soon ? null : () => studio.getPageSvg(0));
+  withPreview(bytes, soon ? null : () => studio.getPageSvg(0), drawnPage);
 
 /** A file the studio makes to be downloaded: a Hangul one with its preview too, any other as it is. */
 export const madeToDownload = async (studio: Studio, blob: Blob, name: string): Promise<Uint8Array | Blob> =>
   /\.hwpx?$/iu.test(name) ? withPreviewNow(studio, new Uint8Array(await blob.arrayBuffer())) : blob;
 
 /** The document in one of its formats, shut by the password it was opened by. */
-export const writtenAs = async (studio: Studio, format: "hwp" | "hwpx", password?: string, soon = false): Promise<Uint8Array> =>
-  withPreviewNow(studio, await (password !== undefined ? shutAgain(studio, format, password) : format === "hwpx" ? studio.exportHwpx() : studio.exportHwp()), soon);
+export const writtenAs = async (studio: Studio, format: "hwp" | "hwpx", password?: string): Promise<Uint8Array> =>
+  withPreviewNow(studio, await written(studio, format, password));
+const written = (studio: Studio, format: "hwp" | "hwpx", password?: string): Promise<Uint8Array> =>
+  password !== undefined ? shutAgain(studio, format, password) : format === "hwpx" ? studio.exportHwpx() : studio.exportHwp();
+
+/**
+ * Whether an HWP has all of the document, which has the changes of `mark`: rhwp reads its own writing back, which holds
+ * the studio ten times as long as writing it does.
+ */
+async function seesWhole(studio: Studio, leaves: HangulLeaves, mark: Mark | null): Promise<boolean> {
+  const verify = await studio.exportHwpVerify().catch(() => null);
+  const whole = Boolean(verify?.recovered && verify.pageCountBefore === verify.pageCountAfter);
+  leaves.seen(mark, whole);
+  return whole;
+}
 
 /**
  * What a save writes: an HWPX file as HWPX; an HWP as HWP only when rhwp
  * reads its own writing back whole, else as HWPX, which `asHwpx` says. One
  * opened by a password is shut by it again. `soon`, for one kept on this
- * device as the page may be left, it has no picture of its first page.
+ * device as it is typed in, it has no picture of its first page, and is an
+ * HWP by the last look at that where letters alone were typed since: the next
+ * would wait for another. `mark` says what it has at least, and `took` how
+ * long the writing alone held the studio (ms).
  */
-export async function savedBytes(studio: Studio, hwpx: boolean, password?: string, soon = false): Promise<{ bytes: Uint8Array; asHwpx: boolean }> {
-  const as = (format: "hwp" | "hwpx") => writtenAs(studio, format, password, soon);
-  if (hwpx) return { bytes: await as("hwpx"), asHwpx: false };
-  const verify = await studio.exportHwpVerify().catch(() => null);
-  if (verify?.recovered && verify.pageCountBefore === verify.pageCountAfter) return { bytes: await as("hwp"), asHwpx: false };
-  return { bytes: await as("hwpx"), asHwpx: true };
+export async function savedBytes(studio: Studio, leaves: HangulLeaves, hwpx: boolean, password?: string, soon = false) {
+  const mark = await leaves.mark();
+  const whole = !hwpx && ((soon && mark?.whole) || (await seesWhole(studio, leaves, mark)));
+  const { done, held: took } = await leaves.holding(() => written(studio, whole ? "hwp" : "hwpx", password));
+  return { bytes: await withPreviewNow(studio, done, soon), asHwpx: !hwpx && !whole, mark, took };
 }
 
 /** The file shut by its password: at the change it is at, asked again where another was made meanwhile. */
@@ -219,8 +244,15 @@ export const tellPassword = (studio: Studio, password: string | null): void =>
 // Reading a file's pages is the one reading module's (read.ts).
 export { readPages } from "./read";
 
-/** Prints the pages the studio laid out, each an image on a sheet of its size. */
-export function printPages(pages: { svg: string; width: number; height: number }[], title: string): void {
+/** The font a page's drawing brings along for its formulas (the package's studio-formulas.js). */
+const brought = /<style>(@font-face\{[^<]*)<\/style>/u;
+
+/**
+ * Prints the pages the studio laid out, each its drawing on a sheet of its size, in the faces it is edited in: those are
+ * the frame's, for all of them, where a picture of each would hold them all. Each stands in a tree of its own, as every
+ * page names its parts the same.
+ */
+export async function printPages({ pages = [], fonts = [] }: ToldByStudio, title: string): Promise<void> {
   if (keptIn()) return;
   const frame = document.createElement("iframe");
   frame.style.cssText = "position: fixed; width: 0; height: 0; border: 0; visibility: hidden;";
@@ -230,19 +262,23 @@ export function printPages(pages: { svg: string; width: number; height: number }
   const style = doc.createElement("style");
   style.textContent = pages
     .map((page, at) => `@page p${at} { size: ${page.width}mm ${page.height}mm; margin: 0; } .p${at} { page: p${at}; width: ${page.width}mm; height: ${page.height}mm; }`)
-    .join("\n") + "\nbody { margin: 0; } img { display: block; width: 100%; height: 100%; } div { break-after: page; }";
+    .join("\n") + "\nbody { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; } div { break-after: page; }";
   doc.head.append(style);
-  pages.forEach((page, at) => {
+  const pictures: Promise<unknown>[] = [];
+  const had = new Set(fonts);
+  for (const [at, page] of pages.entries()) {
+    const font = brought.exec(page.svg)?.[1];
+    if (font && !style.textContent.includes(font)) style.append(font);
+    const drawing = doc.importNode(svgOf(await drawnInto(frame.contentWindow as Window & typeof globalThis, page.svg.replace(brought, ""), had)), true) as SVGSVGElement;
+    drawing.setAttribute("style", "display: block; width: 100%; height: 100%;");
     const sheet = doc.createElement("div");
     sheet.className = `p${at}`;
-    const image = doc.createElement("img");
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
-    sheet.append(image);
+    sheet.attachShadow({ mode: "open" }).append(drawing);
     doc.body.append(sheet);
-  });
-  const images = [...doc.images].map((image) => image.decode().catch(() => undefined));
-  void Promise.all(images).then(() => {
-    frame.contentWindow?.print();
-    window.setTimeout(() => frame.remove(), 60_000);
-  });
+    // Its pictures are its own bytes, and still have to be read.
+    for (const picture of drawing.querySelectorAll("image")) pictures.push(new Promise((done) => ["load", "error"].forEach((how) => picture.addEventListener(how, done))));
+  }
+  await Promise.race([Promise.all([...pictures, doc.fonts.load('16px "Leafen Formula"').catch(() => undefined)]), new Promise((done) => window.setTimeout(done, PICTURES_WAIT_MS))]);
+  frame.contentWindow?.print();
+  window.setTimeout(() => frame.remove(), 60_000);
 }

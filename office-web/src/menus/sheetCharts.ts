@@ -2,6 +2,7 @@
 // columns of the cells chosen, or of those around the cell the person is in, named after what it shows — with its
 // editor open beside the sheet (ChartEditor.tsx), where it is made any other.
 import { t, type MessageKey } from "../i18n";
+import { fileTheme } from "./fileTheme";
 import type { Do } from "./types";
 
 type Engine = (command: string, params?: object) => Promise<unknown>;
@@ -46,6 +47,12 @@ export function kindOfChart({ kind: told, parts }: ChartTold): ChartKind {
 export const stacking = ({ type }: ChartKind): ChartKind[] => (["area", "column", "bar"].includes(type) ? all.filter((one) => one.type === type) : []);
 /** Whether a kind is drawn between two axes, which have titles and lines across. */
 export const onAxes = ({ type }: ChartKind) => !["pie", "doughnut", "treemap", "sunburst", "funnel", "radar"].includes(type);
+
+/** The colours its series are drawn in: each its own, or the file's theme's in their order. A pie's one series has one for each slice, and none of its own. */
+export function coloursOf(chart: ChartTold): (string | null)[] {
+  const accents = ["pie", "doughnut"].includes(kindOfChart(chart).type) ? [] : fileTheme()?.colours.slice(4) ?? [];
+  return (chart.parts?.series ?? []).map(({ color }, at) => color ?? (accents[at % 6] ? `#${accents[at % 6]}` : null));
+}
 
 const area = /^(?:(.*)!)?\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/iu;
 const placeOf = (letters: string) => [...letters.toUpperCase()].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0);

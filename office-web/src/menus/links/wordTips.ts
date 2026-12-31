@@ -63,13 +63,13 @@ export function keepTipsAway(control: Control): () => void {
   };
   const wheel = () => void (moving = performance.now() + rollsOn);
   window.addEventListener("mousemove", move, true);
-  window.addEventListener("keyup", changes, true);
+  for (const kind of ["keyup", "input"]) window.addEventListener(kind, changes, true);
   window.addEventListener("pointerup", press, true);
   window.addEventListener("wheel", wheel, { capture: true, passive: true });
   window.addEventListener("resize", changes);
   return () => {
     window.removeEventListener("mousemove", move, true);
-    window.removeEventListener("keyup", changes, true);
+    for (const kind of ["keyup", "input"]) window.removeEventListener(kind, changes, true);
     window.removeEventListener("pointerup", press, true);
     window.removeEventListener("wheel", wheel, true);
     window.removeEventListener("resize", changes);

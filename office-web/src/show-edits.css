@@ -1,6 +1,8 @@
 /* What changed in a version, marked on it (showEdits.ts); --edit-by is its author's colour. */
 .edit-added { color: var(--edit-by, var(--accent)); background: color-mix(in srgb, var(--edit-by, var(--accent)) 14%, transparent); }
 .edit-removed { color: var(--edit-by, var(--accent)); text-decoration: line-through; }
+/* In a document's letters, which the light view has every span in another take the colour of. */
+.versions-stage:not(.plain) .light.docx section.docx :is(.edit-added, .edit-removed) { color: var(--edit-by, var(--accent)); }
 .edit-here { outline: 2px solid var(--edit-by, var(--accent)); outline-offset: 1px; }
 /* A workbook's: the cell filled with its author's colour over its own fill, the block the arrows came to edged round, and the
    rows nothing changed in a line of slanted words, a sheet with none changed so many words in the middle. */
@@ -20,7 +22,9 @@ td.edit-end { --edge-end: -2px; }
 /* The version before, drawn to be compared, never seen. */
 .edit-unseen { position: absolute; visibility: hidden; pointer-events: none; inset-inline-start: 0; inset-block-start: 0; height: 0; overflow: hidden; }
 .versions-stage.plain .edit-added { color: inherit; background: none; }
-.versions-stage.plain .edit-removed { display: none; }
+.versions-stage.plain :is(.edit-removed, .edit-gone) { display: none; }
+/* A row cells are merged down over is there for them, as tall as nothing. */
+.versions-stage.plain tr.edit-gone-under { display: table-row; visibility: collapse; }
 .versions-stage.plain :not(td).edit-here { outline: 0; box-shadow: none; }
 .versions-count { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; color: var(--muted); font-size: 13px; }
 /* At the panel's foot whatever the list's length: no rule over it, each box 18 at 29 and its words at 68, the last 34 up and a workbook's two

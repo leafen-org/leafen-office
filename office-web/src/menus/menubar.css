@@ -31,7 +31,7 @@
 .menu-heading { padding: 6px 12px 2px; color: var(--muted); font-size: 12px; }
 /* A menu with pictures beside its lines, the bar's and the right button's: 322 wide, or as wide as its longest line — its words,
    30 on its keys whole — in any language; a sheet's tab's is narrow. */
-.menu-lines.pictured { min-width: 322px; }
+.menu-lines.pictured { min-width: min(322px, 100vw - 16px); }
 .menu-lines.pictured .menu-keys { margin-inline-start: 18px; }
 /* A list beside a line is as wide as its words and at least 262 (its 260 and a border of 1); its zoom list is as wide as its
    words alone (the line's `fitted`). */
@@ -109,6 +109,7 @@
 .colour-tabs { display: flex; margin: -4px 0 8px; border-bottom: 1px solid var(--shade-15); }
 .colour-tabs button { flex: 1; height: 34px; border-bottom: 3px solid transparent; }
 .colour-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); }
+.colour-tabs button:disabled { opacity: .4; cursor: default; }
 .colour-none { min-height: 30px; padding: 0 4px; border-radius: 4px; text-align: start; }
 .colour-none:hover { background: var(--hover); }
 .colour-own { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; }
@@ -185,7 +186,7 @@
   background: var(--accent-soft); color: var(--pill-ink); font: inherit; font-size: 14px; font-weight: 500; border: 0; }
 button.reading-pill { cursor: pointer; }
 button.reading-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Its card: under the pill, the words and the green button that asks for edit access (ReadingPill.tsx). */
+/* Its card: under the pill, the words and the button that asks for edit access (ReadingPill.tsx): green in a workbook, yellow in a presentation, whatever the person may do. */
 .reading-card { position: fixed; z-index: 30; box-sizing: border-box; width: 246px; padding: 22px 24px 24px; border-radius: 8px;
   background: var(--panel); color: var(--text); box-shadow: 0 2px 6px 2px var(--shade-15); }
 .reading-card > p { margin: 0 0 26px; font-size: 14px; line-height: 20px; }
@@ -193,6 +194,7 @@ button.reading-pill:focus-visible { outline: 2px solid var(--accent); outline-of
   min-height: 24px; padding: 2px 8px; border: 0; border-radius: 4px; background: var(--ask-edit); color: var(--on-color);
   font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
 }
+.reading-ask.of-deck { background: var(--ask-edit-deck); color: var(--ask-edit-deck-ink); }
 .dialog .field.check-line { display: flex; align-items: center; gap: 16px; min-height: 44px; }
 .dialog .field.check-line > input { flex: none; width: 18px; height: 18px; margin: 0; padding: 0; }
 .dialog .field.check-line > span { flex: 1; color: var(--text); font-size: 14px; }
@@ -219,7 +221,7 @@ button.reading-pill:focus-visible { outline: 2px solid var(--accent); outline-of
   color: var(--accent); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .cite-more { justify-content: flex-start; padding: 0; background: none; }
 /* One who only reads the document: its style and Add citation source greyed. */
-.citations .cite-style:disabled, .cite-add:disabled { opacity: 0.38; cursor: default; }
+.citations .cite-style > :disabled, .cite-add:disabled { opacity: 0.38; cursor: default; }
 .cite-none { display: grid; gap: 8px; margin-top: 30vh; text-align: center; }
 .cite-none p { margin: 0; color: var(--muted); font-size: 13px; }
 .cite-card { position: relative; display: flex; align-items: center; gap: 4px; min-height: 48px; padding-block: 0; padding-inline: 14px 4px; border-radius: 8px; background: var(--panel); }
@@ -240,7 +242,7 @@ button.reading-pill:focus-visible { outline: 2px solid var(--accent); outline-of
 /* Notification settings (NotificationSettings.tsx), a window. */
 .dialog.notices { width: 380px; }
 .notices-head { display: flex; align-items: center; justify-content: space-between; }
-.notices-head h2 { margin: 0; }
+.notices-head h2 { min-width: 0; margin: 0; hyphens: auto; overflow-wrap: anywhere; }
 .notices fieldset { display: grid; gap: 4px; margin: 16px 0 0; padding: 0; border: 0; }
 .notices legend { margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 .notices-line { display: flex; align-items: center; gap: 16px; min-height: 56px; cursor: pointer; }
@@ -349,7 +351,7 @@ button.reading-pill:focus-visible { outline: 2px solid var(--accent); outline-of
 
 /* The link box (LinkBox.tsx), under what is linked: 324 wide, a field with Apply, rows of places, a way to all of the file's own. */
 .link-over { position: fixed; inset: 0; z-index: 30; }
-.link-box { position: fixed; z-index: 31; display: flex; flex-direction: column; width: 324px; max-height: 360px; padding: 16px 0 0; border-radius: 8px;
+.link-box { position: fixed; z-index: 31; display: flex; flex-direction: column; width: 324px; max-width: calc(100vw - 16px); max-height: 360px; padding: 16px 0 0; border-radius: 8px;
   background: var(--panel); box-shadow: 0 2px 6px 2px var(--shade-15); }
 .link-field { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; }
 .link-field label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border: 2px solid var(--accent); border-radius: 4px; color: var(--muted); }

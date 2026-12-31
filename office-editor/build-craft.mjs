@@ -58,9 +58,9 @@ const work = realpathSync(resolve(process.argv[2]))
 // builds with, where Leafen's patches to those are for it (none: as its
 // dependencies hold them).
 const engines = [
-  { app: 'wordcraft', version: '0.21.0', commit: '261c6192c03d90fe6de6ca2ccd4beae37f865159', date: '2026-12-09',
+  { app: 'wordcraft', version: '0.22.0', commit: 'e059dd7ec2d5477a367195d7789ad085a39a8368', date: '2026-12-23',
     i18n: '02f5956811881daad9ea25c87501671b1e140a97', fonts: 'b076417b5880bd4154bd22f00695b1d28c6bea83',
-    libs: '21804e1e7e523b7d17d6ad6b80d401eee3e14320' },
+    libs: 'c09cc994ba803972cbf7ae7f0c911035a6f43ce4' },
   { app: 'gridcraft', version: '0.20.0', commit: 'fc9fd456b70041e7beced6d295085b83349c3ea3', date: '2026-11-29' },
   { app: 'deckcraft', version: '0.20.0', commit: '99f845c691382f9d6e38d224cd19b617ac49096d', date: '2026-11-28' },
 ]
@@ -233,8 +233,8 @@ for (const { app, version, commit, date, i18n, fonts: fontsCommit, libs } of eng
 
 const fontDownloads = join(work, 'dl', 'fonts')
 mkdirSync(fontDownloads, { recursive: true })
+// What is made of them stays beside them (build-common-fonts.mjs).
 const fontTarget = join(vendor, fonts.folder)
-rmSync(fontTarget, { recursive: true, force: true })
 mkdirSync(fontTarget, { recursive: true })
 for (const { name, url, sha256: want } of [...fonts.files, fonts.license]) {
   fetchOnce(join(fontDownloads, name), url)

@@ -26,7 +26,14 @@ export const hangulBase = () => packageBase("/office/engine/info?for=hwp");
 export const publishedBase = (pack: "office" | "hwp", token: string, ask: (path: string) => Promise<Response>) =>
   packageBase(`/office/engine/info?for=${pack}&published=${encodeURIComponent(token)}`, ask);
 
-/** An Office file as its engine is to read it (the package's date-pictures.js), or null where that is as it is. */
-export const forEngine = (base: string, kind: string, bytes: Uint8Array) =>
-  (import(/* @vite-ignore */ `${base}date-pictures.js`) as Promise<{ forEngine: (kind: string, bytes: Uint8Array) => Promise<Uint8Array | null> }>)
-    .then((made) => made.forEngine(kind, bytes)).catch(() => null);
+type Region = { locale: string; date: string };
+/** An Office file as its engine is to read it (the package's date-pictures.js), a workbook in its `region`, or null where that is as it is. */
+export const forEngine = (base: string, kind: string, bytes: Uint8Array, region?: Region) =>
+  (import(/* @vite-ignore */ `${base}date-pictures.js`) as Promise<{ forEngine: (kind: string, bytes: Uint8Array, region?: Region) => Promise<Uint8Array | null> }>)
+    .then((made) => made.forEngine(kind, bytes, region)).catch(() => null);
+
+/** The same of a file whose slides or look go into the presentation open, as it is where the engines' package can't say. */
+export async function takenByEngine(kind: string, bytes: Uint8Array): Promise<Uint8Array> {
+  const base = await engineBase().catch(() => null);
+  return (base && (await forEngine(base, kind, bytes))) || bytes;
+}

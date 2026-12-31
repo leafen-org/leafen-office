@@ -5,7 +5,7 @@
 // which a slideshow drawn in the page has no use for.
 import { useState } from "react";
 import { t, type MessageKey } from "./i18n";
-import type { Started } from "./SlideshowButton";
+import type { Started } from "./showKeys";
 
 export function DisplayOptions({ presenter: may, onStart, onClose }: {
   /** Whether the presenter view can be had: where the slides are only read, it can't. */

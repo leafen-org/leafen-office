@@ -6,10 +6,13 @@
 // where the pane stands in it (drive-web views/framedPane.ts); a window opened
 // in the pane, which is the page's, has it shown whole. It is the one loaded
 // ahead for the file where it is ready (driveFrame.ts), told which pane to
-// open; else one of its own, which loads the drive first. Till the pane shows, its place says it is coming. The approvals open at
+// open; else one of its own, which loads the drive first. Till the pane shows, its place says it is coming, or that the
+// drive can't be reached. The approvals open at
 // the one the band over the file was pressed for (approvalBand.tsx), told again
 // where they show already, and tell the page which of them is open.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ownFrameCame, ownPageDrawn } from "@leafen/shared-web/ownFrameCame";
+import { DriveAway } from "./DriveAway";
 import { framedAddress, letDriveFrameGo, takeDriveFrame } from "./driveFrame";
 import { t, type MessageKey } from "./i18n";
 import { toastFor } from "./motion";
@@ -35,6 +38,7 @@ export function DrivePane({ fileId, which, at = null, onApproval, onClose }: {
   // As it was first pressed for: a later press is told to the frame, not loaded anew.
   const [address] = useState(() => framedAddress(fileId, which, said(at)));
   const [loaded, setLoaded] = useState(false);
+  const [again, setAgain] = useState<(() => void) | null>(null);
   const [past, setPast] = useState(false);
   const [notice, setNotice] = useState("");
   const fit = useCallback(() => {
@@ -59,6 +63,10 @@ export function DrivePane({ fileId, which, at = null, onApproval, onClose }: {
     // Taken once, as the pane comes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useLayoutEffect(() => {
+    if (ahead !== "own" || !frame.current) return;
+    return ownFrameCame(frame.current, { came: () => setLoaded(true), away: (now) => setAgain(() => now) });
+  }, [ahead]);
   useLayoutEffect(() => {
     if (!(ahead instanceof HTMLIFrameElement)) return;
     ahead.toggleAttribute("data-waiting", !shown);
@@ -109,16 +117,15 @@ export function DrivePane({ fileId, which, at = null, onApproval, onClose }: {
   useEffect(() => void (shown && frame.current?.focus()), [shown]);
   useEffect(() => {
     if (!loaded || shown) return;
-    const timer = window.setTimeout(() => setShown(true), SILENT_MS);
-    return () => window.clearTimeout(timer);
+    const timer = window.setInterval(() => { if (frame.current && ownPageDrawn(frame.current)) setShown(true); }, SILENT_MS);
+    return () => window.clearInterval(timer);
   }, [loaded, shown]);
   return (
-    <div ref={place} className="drive-pane drive-pane-place" aria-busy={!shown} aria-label={shown ? undefined : t("app.loading")}>
-      {!shown && <span className="drive-wait-spinner" />}
+    <div ref={place} className="drive-pane drive-pane-place" aria-busy={!shown && !again} aria-label={shown || again ? undefined : t("app.loading")}>
+      {!shown && (again ? <DriveAway again={again} /> : <span className="drive-wait-spinner" />)}
       {notice && <div className="toast" role="status">{notice}</div>}
       {ahead === "own" && (
-        <iframe ref={frame} className="drive-pane drive-pane-over" title={t(titles[which])} data-waiting={shown ? undefined : ""} data-past={past ? "" : undefined} onLoad={() => setLoaded(true)}
-          src={address} />
+        <iframe ref={frame} className="drive-pane drive-pane-over" title={t(titles[which])} data-waiting={shown ? undefined : ""} data-past={past ? "" : undefined} src={address} />
       )}
     </div>
   );

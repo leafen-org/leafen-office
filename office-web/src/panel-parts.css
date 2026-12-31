@@ -30,7 +30,7 @@
 .part-wide .part-over { inset-inline: 0; }
 .part-colour i { display: block; inline-size: 20px; block-size: 20px; border: 1px solid var(--line); border-radius: 50%; }
 .part-values { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.part-ends { display: flex; justify-content: flex-end; gap: 12px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
+.part-ends { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
 .part-add { display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; min-block-size: 36px; color: var(--ok); font-size: 14px; font-weight: 500; text-align: start; }
 .part-add.quiet { color: var(--muted); font-weight: 400; }
 .part-samples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }

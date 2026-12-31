@@ -80,11 +80,14 @@ const instead = {
   'edit:paste': ['menu:menu.edit › menu.paste', 'menu:menu.edit › menu.pastePlain'],
   // Find and replace's line opens the studio's window; its Find, its own key.
   'edit:find': ['keys:Mod+F'],
-  // Print and a PDF to keep are the studio's (the menus' asPdf, useHangulMenus.tsx).
-  'file:print': ['menu:menu.file › menu.print', 'tool:menu.print', 'keys:Mod+P'],
-  'file:print-to-pdf': ['menu:menu.file › menu.download › format.pdf'],
+  // Print and a PDF to keep are both the studio's Print (the menus' asPdf, useHangulMenus.tsx); its own Save as PDF, which
+  // says first how the browser keeps one, the search finds.
+  'file:print': ['menu:menu.file › menu.print', 'menu:menu.file › menu.download › format.pdf', 'tool:menu.print', 'keys:Mod+P'],
 }
-const server = await createServer({ configFile: false, root, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } })
+// The shared screens' code as the build finds it (vite.config.ts): the menus read the signed-in requests' module.
+const server = await createServer({ configFile: false, root, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
+  // What the shared code imports is this folder's, as the build has it.
+  resolve: { alias: { '@leafen/shared-web': `${root}/../../shared-web/src` }, dedupe: ['react', '@phosphor-icons/react'] } })
 try {
   const { reachOf } = await server.ssrLoadModule('/src/menus/reach.ts')
   const hangul = await server.ssrLoadModule('/src/menus/hangul.ts')

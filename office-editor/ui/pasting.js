@@ -1,5 +1,5 @@
 // What the browser pastes, given once to the engine. The word processor's web
-// build (0.21.0) takes the browser's paste event and then asks its own
+// build (0.22.0) takes the browser's paste event and then asks its own
 // clipboard for the words, which nothing has put there: Ctrl+V pasted nothing
 // and said the clipboard was empty. The presentations' (0.20.0) pastes its own
 // last copy at the key and what the event brings after it: one Ctrl+V pasted
@@ -15,9 +15,18 @@
 // it alone, so nothing came and nothing was said. It is put in as their own
 // Insert › Picture puts one in.
 //
+// A picture let go over the page is put in the same way: the engines put one
+// in themselves, but a document's in place of the picture put in before it,
+// which was lost, and the spreadsheets' opened it as a workbook of its own,
+// in front of the file's. And a photo is given to them the right way up
+// (shared-web/src/uprightPicture.js), the one chosen by the button on their
+// own ribbon too.
+//
 // What is typed or pressed while the engine is asked where a paste goes waits for it (keys-held.js).
 import { clipboardEvent } from "./clipboardEvent.js";
 import { gave, keysWait, tellNow } from "./keys-held.js";
+import { putPicture } from "./picture-put.js";
+import "./uprightPicture.js";
 
 /** What stands on the clipboard for an object without words: the presentations' own mark for one, and Leafen's for the word processor's. */
 const wordless = "\u2060";
@@ -26,12 +35,14 @@ const wordless = "\u2060";
 const inBox = {
   wordcraft: async (control) => (await control.uiInspect()).focused === false,
   // The hidden field it types through stands where what is typed goes: over the slide or its notes, or over a box beside them.
+  // Over the middle of what is chosen, that may be under the slide: of a table longer than it.
   deckcraft: async (control, field, canvas) => {
     const [{ dialog, canvasRect }, { selection }] = await Promise.all([control.uiInspect(), control.execute("document.inspect")]);
     if (dialog) return true;
     if (!(field instanceof HTMLInputElement) || !canvasRect || selection?.text?.notes) return false;
     const on = canvas.getBoundingClientRect(), { x, y } = field.getBoundingClientRect(), [left, top, width, height] = canvasRect;
-    return x - on.x < left || x - on.x > left + width || y - on.y < top || y - on.y > top + height;
+    const beside = x - on.x < left || x - on.x > left + width || y - on.y < top || y - on.y > top + height;
+    return beside && !(await control.inBox?.overChosen?.());
   },
 };
 
@@ -41,11 +52,10 @@ const cellTaken = async (control) => {
   return Boolean(editor || dialog);
 };
 
-/** A picture as each engine's own Insert › Picture takes it; a spreadsheet's over the cells, as a picture pasted there goes. */
+/** A picture as an engine's own Insert › Picture takes it, on a slide where picture-put.js has it stand; a spreadsheet's over the cells, as a picture pasted there goes. */
 const asInserted = {
   wordcraft: ({ base64 }) => ({ data: base64 }),
   gridcraft: ({ base64, mime }) => ({ base64, mime, placement: "overCells" }),
-  deckcraft: ({ base64, name }) => ({ data: base64, name }),
 };
 const pictureTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"];
 
@@ -74,17 +84,11 @@ const base64Of = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-/**
- * Lets go of a place for a picture that has its picture: the presentations' engine puts the next one into the place that
- * is chosen, empty or not, and the one there — put in or pasted a moment before, and still chosen — was lost
- * (office-web/src/menus/intoPlaces.ts, for what its menus put in).
- */
-async function letGoOfFilled(control) {
-  const { selection } = await control.execute("document.inspect"), chosen = selection?.shapes ?? [];
-  if (!chosen.length) return;
-  const { shapes = [] } = await control.execute("slide.inspect", { index: selection.slide });
-  if (shapes.some(({ id, placeholder, kind, text }) => placeholder === "pic" && (kind !== "placeholder" || text) && chosen.includes(id))) await control.execute("edit.deselect");
-}
+/** The pictures of a paste or a drop as they are put in: read at once, as the browser lets go of what the event brings when it ends. */
+const read = (files) => files.map((given) => {
+  const file = leafenUpright.picture(given);
+  return { given, file, base64: file.then(base64Of) };
+});
 
 /** `app` is the name the engine's control calls come under (window.<app>), there once it is ready. */
 export function givePastes(app, canvas) {
@@ -92,12 +96,11 @@ export function givePastes(app, canvas) {
   const mac = /Mac|iP(?:hone|ad|od)/u.test(navigator.platform);
   /** Whether the event is the engine's: on its canvas, on the hidden field beside it that it types through, or on nothing. */
   const isItsOwn = ({ target }) => target === canvas || target === document.body || (target instanceof HTMLInputElement && target.parentElement === canvas.parentElement);
-  // The pictures of one paste in their order, each once the one before it is in.
-  const putIn = async (control, pictures, target) => {
-    if (await (inBox[app] ?? cellTaken)(control, target, canvas)) return;
-    for (const { file, base64 } of pictures) {
-      if (app === "deckcraft") await letGoOfFilled(control);
-      await control.execute("insert.picture", asInserted[app]({ base64: await base64, mime: file.type, name: file.name }));
+  // The pictures of one paste or drop in their order, each once the one before it is in.
+  const putIn = async (control, pictures) => {
+    for (const { given: { name, type }, file, base64 } of pictures) {
+      if (app === "deckcraft") await putPicture(control, { name, file: await file, base64: await base64 });
+      else await control.execute("insert.picture", asInserted[app]({ base64: await base64, mime: type }));
     }
   };
   window.addEventListener("paste", (event) => {
@@ -107,8 +110,27 @@ export function givePastes(app, canvas) {
     if (!files.length) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    // Read at once: the browser lets go of what the event brings when it ends.
-    void keysWait(putIn(control, files.map((file) => ({ file, base64: base64Of(file) })), event.target)).catch(() => undefined);
+    const pictures = read(files);
+    void keysWait((async () => {
+      if (!(await (inBox[app] ?? cellTaken)(control, event.target, canvas))) await putIn(control, pictures);
+    })()).catch(() => undefined);
+  }, true);
+  // Not under a window of the engine's, nor in a document only read there; and after the page about the engine, which has
+  // the places for pictures on a slide (office-web/src/menus/PicturePlaces.tsx).
+  document.addEventListener("drop", (event) => {
+    const control = globalThis[app], files = [...event.dataTransfer?.files ?? []];
+    if (event.target !== canvas || !control || !files.length || !files.every(({ type }) => pictureTypes.includes(type))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const pictures = read(files);
+    void keysWait((async () => {
+      const [{ dialog }, view] = await Promise.all([control.uiInspect(), app === "wordcraft" ? control.execute("view.state") : null]);
+      if (!dialog && !view?.readMode) await putIn(control, pictures);
+    })()).catch(() => undefined);
+  }, true);
+  // The chooser of the engine's own ribbon, which it keeps on the page.
+  window.addEventListener("change", (event) => {
+    if (event.target instanceof Element && event.target.closest("#rfd-overlay")) leafenUpright.chosen(event);
   }, true);
   // The spreadsheets' engine takes words from the event itself.
   if (!inBox[app]) return;

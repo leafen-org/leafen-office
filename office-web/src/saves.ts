@@ -12,7 +12,7 @@
 import type { Edited } from "./useHolding";
 import { appClosesAfter, watchLeave } from "./aboutToLeave";
 import { drawn, endLetterAtOnce, endWriting, writingInDocument } from "./composing";
-import { asksFirst, asksUnless, onceAsked, pressedNow, pressedSince } from "./askedFirst";
+import { asksFirst, asksUnless, isAtWork, onceAsked, pressedNow, pressedSince } from "./askedFirst";
 import { drawing, gaveAt, giveHeld, held, settled } from "./held";
 import type { Along } from "./enteredCells";
 import { keeps, keptHere } from "./leftSaves";
@@ -47,8 +47,11 @@ export type Saves = {
    * browser's: what is changed is kept on this device now. Its own reload waits for that.
    */
   leaves: (how: "out" | "key" | "reload") => void;
-  /** How many bytes a save is, where it is made only as it is put: a large file is kept on this device less often. */
-  weighs: (bytes: number) => void;
+  /**
+   * How many bytes a save is, and how long its making held the editor (ms), where it is made only as it is put: a large
+   * one, or one that takes long, is kept on this device less often.
+   */
+  weighs: (bytes: number, took?: number) => void;
   /**
    * What the newest save handed over with what it saves has, where the drive hasn't said it has it — on its way, waiting
    * its turn, refused, kept back or on this device alone —; null for none.
@@ -64,6 +67,12 @@ export type Saves = {
    * drive has it all now. The person may be writing on meanwhile.
    */
   settle: () => Promise<boolean>;
+  /**
+   * Has it saved now by the editor itself, no one having asked, as the drive is reached again: what the person is writing
+   * is left as it is, a cell of a spreadsheet open under their hands with it, which `settle` would enter. What was
+   * handed over before that goes once more as it was, where the editor has nothing newer to hand over.
+   */
+  soon: () => void;
   /**
    * The same as they leave the file, or press what is made of it as it is: the letter still being put together is ended
    * first, and in it. Never where they write on, whose letter it would break in two.
@@ -109,6 +118,8 @@ const keepsAfter = 120;
 const keepsBy = 2;
 const keepsMost = 400;
 const heldOneIn = 7;
+/** The making of one that is made only as it is put isn't counted up to this (ms): it holds the editor no longer than a letter's drawing does. */
+const unnoticed = 50;
 const keptASecond = 2 << 20;
 /** After a save that failed, the next by itself: longer each time, up to a minute. */
 const retryFirst = 5_000;
@@ -162,6 +173,9 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
   // Asked for and not handed over in time: come late, it is still the editor's own.
   let owed = false;
   let newest: Uint8Array | null = null;
+  // The last handed over, as it was, and whether it is to go once more where the editor has nothing newer to hand over.
+  let given: Parameters<Saves["handed"]> | null = null;
+  let goesAgain = false;
   let line = Promise.resolve();
   let timer = 0;
   let stopped = false;
@@ -170,11 +184,11 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
   let firstChange = 0;
   let took = 0;
   // Changed since the last was handed over, to the drive or to be kept here: since when. The one asked for now is to be
-  // kept alone, and was asked for then; how long that took last, how large it was and when it was.
+  // kept alone, and was asked for then; how long that took last, or the making of one made only as it is put; how large it was and when it was.
   let unkept = 0;
   let alone = false;
   let askedAt = 0;
-  let cost = 0;
+  let cost = 0, making = 0;
   let size = 0;
   let keptAt = 0;
   let keepTimer = 0;
@@ -194,16 +208,20 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
   const byItself = async () => {
     if (stopped || running || asking || !pending || last === "kept back") return;
     window.clearTimeout(timer);
-    if (!may()) {
-      timer = window.setTimeout(byItself, 500);
-      return;
-    }
+    // Nothing but what is being typed is newer than what was handed over last.
+    const nothingNewer = () => {
+      if (!goesAgain || !given) return void (timer = window.setTimeout(byItself, 500));
+      owed = true;
+      void handed(...given);
+      // What is being typed is still to come.
+      changed();
+    };
+    if (!may()) return nothingNewer();
     const before = taken;
     asking = true;
     if ((await ask(true).catch(() => undefined)) === false) {
       asking = false;
-      timer = window.setTimeout(byItself, 500);
-      return;
+      return nothingNewer();
     }
     // The engines hand a save over after their command has answered; one
     // busy with a window of its own hands none, and is asked again.
@@ -257,7 +275,7 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
     taken++;
     unkept = 0;
     keptAt = Date.now();
-    cost = keptAt - askedAt;
+    cost = Math.max(keptAt - askedAt, making);
     const mark = along?.handed() ?? 0;
     const before = keeps();
     const at = keptAt;
@@ -301,7 +319,9 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
   };
   const handed: Saves["handed"] = (put, what) => {
     if (what) [newest, size] = [what, what.length];
+    given = [put, what];
     if (alone) return keptAlone(put);
+    goesAgain = false;
     const itself = asking || owed;
     const here = itself && last === "failed" && Date.now() < again;
     const mark = along?.handed() ?? 0;
@@ -412,6 +432,11 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
     again = 0;
     if (last === "failed" && !running) void byItself();
   };
+  const soon = () => {
+    again = 0;
+    goesAgain = true;
+    void byItself();
+  };
   /** Has what is changed kept here before the page goes by its own doing, waited for a while at most: null where there is nothing to wait for. */
   const kept = () => {
     if (stopped || last === "kept back" || !(unkept || alone || writingInDocument() || (pending && !mayKeep()))) return null;
@@ -441,6 +466,10 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
     return isHere();
   });
   const unwatchLeave = watchLeave(keepSoon, kept);
+  const weighs: Saves["weighs"] = (bytes, took) => {
+    size = bytes;
+    if (took !== undefined) cost = making = took > unnoticed ? took : 0;
+  };
   const leaves: Saves["leaves"] = (how) => {
     if (how !== "reload") return keepSoon(how);
     void Promise.resolve(kept()).catch(() => undefined).then(() => window.location.reload());
@@ -456,7 +485,7 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
     // Typed in the moment before, the editor may not have said yet that anything changed; a letter being put together it hasn't yet.
     // What waits behind a copy alone, with nothing pressed after it, is nothing.
     const writes = (unwritten() || writingInDocument()) && !(held() && !pressedSince(safeTo));
-    const sure = running > 0 || last === "failed" || pending || writes || gaveAt() > safeTo;
+    const sure = running > 0 || last === "failed" || pending || writes || gaveAt() > safeTo || isAtWork();
     if (last !== "kept back" && (lastTouch > safeTo || writingInDocument())) {
       const keep = () => (endLetterAtOnce(), (isKept = keepAtOnce?.(sure)));
       const keeps = () => (held() ? void giveHeld().then(keep) : keep());
@@ -512,7 +541,7 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
   };
   if (unsent) show("saving");
   return {
-    changed, touched, free, handed, weighs: (bytes) => void (size = bytes), leaves, unsaved: () => newest, now, takeNow, takeAll, settle, finish,
+    changed, touched, free, handed, weighs, leaves, unsaved: () => newest, now, takeNow, takeAll, settle, soon, finish,
     here: allHere, sent: () => line, askedBy: (changed) => void (asks = changed), stop,
   };
 }
@@ -521,7 +550,7 @@ export function keepSaves(ask: (byItself: boolean) => Promise<unknown>, show: (s
  * What an editor that hands its saves over with what they save leaves by (AccountMenu.tsx): what is unsaved, as `kept`
  * has it for a copy — what was changed and not handed over yet, behind a save the drive doesn't answer, handed over first.
  */
-export function leavingBy(saves: Saves, letGo: () => Promise<void>, file: () => string, kept: (unsaved: Uint8Array) => Promise<{ bytes: Uint8Array; name: string }>): Edited {
+export function leavingBy(saves: Saves, letGo: () => Promise<void>, file: () => string, kept: (unsaved: Uint8Array) => ReturnType<Edited["unsaved"]>): Edited {
   const unsaved = async () => {
     await saves.takeNow();
     const handed = saves.unsaved();

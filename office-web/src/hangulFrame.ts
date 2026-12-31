@@ -13,19 +13,24 @@
 import script from "../public/hangul-frame.js?raw";
 // What the studio has as its page is left, told by a script of the page's own (hangulLeaves.ts).
 import leaves from "./hangul-leaves.js?raw";
+// And what is typed in it, key by key (hangulTyped.ts).
+import typed from "./hangul-typed.js?raw";
+// And where it is scrolled to as it comes (hangulSeen.ts).
+import seen from "./hangul-seen.js?raw";
 import { handFiles } from "@leafen/shared-web/frameFiles";
 import { readOnce } from "./readOnce";
 
-/** The page's own script among the studio's, by a name none of its files has. */
-const LEAVES = "leafen-page-leaves.js";
+/** The page's own scripts among the studio's, by names none of its files has. */
+const OWN: Record<string, string> = { "leafen-page-typed.js": typed, "leafen-page-leaves.js": leaves, "leafen-page-seen.js": seen };
 const kindOf = (type: string) => ({ headers: { "Content-Type": type } });
 
-/** A file of the studio's folder: its page with the page's own script after its others. */
+/** A file of the studio's folder: its page with the page's own scripts after its others. */
 async function studioFile(address: string, folder: string): Promise<Response> {
-  if (address === folder + LEAVES) return new Response(leaves, kindOf("text/javascript"));
+  const own = address.startsWith(folder) ? OWN[address.slice(folder.length)] : undefined;
+  if (own) return new Response(own, kindOf("text/javascript"));
   const answer = await readOnce(address);
   if (address !== `${folder}index.html` || !answer.ok) return answer;
-  return new Response((await answer.text()).replace("</head>", `<script src="./${LEAVES}"></script></head>`), kindOf("text/html"));
+  return new Response((await answer.text()).replace("</head>", `${Object.keys(OWN).map((name) => `<script src="./${name}"></script>`).join("")}</head>`), kindOf("text/html"));
 }
 
 /** Opens the studio in a frame already in the page: `address` is where its page is on the server. */

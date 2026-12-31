@@ -11,6 +11,8 @@ import { signInEnded } from "@leafen/shared-web/commonSignIn";
 const large = 1_300_000;
 /** Who made the browser's engine, as it says of itself: Safari's, which is every browser's on an iPhone, or Chrome's, which waits for a page. */
 const maker = typeof navigator === "undefined" ? "Google" : navigator.vendor;
+/** Whether a page that is at the save of a file of so many bytes is closed with nothing asked. */
+export const closesUnasked = (size: number): boolean => !/Google/u.test(maker) && size > (/Apple/u.test(maker) ? 256 << 10 : large);
 /** Whether the person is to be asked before a file of so many bytes is kept, not after. */
 export const asksFirst = (size: number): boolean => /Apple/u.test(maker) || (size > large && !/Google/u.test(maker));
 
@@ -37,6 +39,27 @@ if (typeof window !== "undefined") {
 }
 /** How long an editor may be over telling that a key changed something, with a large file on a slow computer. */
 const tellsWithin = 2_000;
+/** The page has the editor change the file: as a key that does. Answers what lets go of it, where nothing was changed after all. */
+export function pressedHere(): () => void {
+  const [before, now] = [pressed, (pressed = Date.now())];
+  return () => void (pressed === now && (pressed = before));
+}
+/** What a line of the menus or a button of the toolbar has the page do to a file, and isn't over yet: asked of the editor a step at a time, the first of it may be still to come. */
+const works = new Set<{ since: number }>();
+let worksOver: Promise<unknown> = Promise.resolve();
+export function atWork<Made>(made: Made): Made {
+  if (!(made instanceof Promise)) return made;
+  const work = { since: Date.now() };
+  works.add(work);
+  worksOver = Promise.all([worksOver, made.catch(() => undefined).then(() => works.delete(work))]);
+  return made;
+}
+/** Once all it was asked for by now is over. */
+export const workOver = (): Promise<unknown> => worksOver;
+/** How long after it was asked for it may have done nothing yet: what takes longer, as a file being downloaded, is at something else. */
+const beginsWithin = 500;
+/** Whether any of it was asked for only now. */
+export const isAtWork = (): boolean => [...works].some(({ since }) => Date.now() - since < beginsWithin);
 /** Whether something that changes a file was pressed since `then`. */
 export const pressedSince = (then: number): boolean => pressed > then;
 /** Whether it was only now, and the editor may have said nothing of it yet. */

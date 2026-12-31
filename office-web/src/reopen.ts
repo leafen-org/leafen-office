@@ -38,12 +38,23 @@ export const savesFirst = (saves: () => Saves, latest: { current: Content | null
     void (saves().now() === "saved" ? again(why).catch(() => undefined) : saves().settle());
   };
 
+/**
+ * The file changed under its editor (`since`) and isn't opened again yet: what was changed here could go in no copy, for
+ * what the drive `refused` that by — no room for it. It stays in sight as it is, the one place the person has it, said so
+ * (saveFailure.ts), and the next save, tried by itself, tries this again.
+ */
+export class StaysOpen extends Error {
+  constructor(readonly since: "newer" | "taken", readonly refused: unknown) {
+    super("what was changed here could go in no copy");
+  }
+}
+
 /** What an editor opens its file again by, asked for once at a time: the page goes by it, and what waits on it waits on. */
 export function onceAgain(open: (why: "newer" | "taken") => Promise<void>): (why: "newer" | "taken") => Promise<void> {
   let going: Promise<void> | null = null;
   return (why) => (going ??= open(why).then(() => new Promise<never>(() => undefined)).catch((error: unknown) => {
     going = null;
-    throw error;
+    throw error instanceof Unreached ? error : new StaysOpen(why, error);
   }));
 }
 
@@ -59,22 +70,33 @@ export function openApart(kind: HomeKind, id: string): void {
   window.location.assign(editorAddress(kind, id));
 }
 
-/** The file opening here says once that what its page left unsaved (leftSaves.ts), or was changed without the drive (offline.ts), is in a copy, a newer version come in. */
-export function sayKeptApart(fileId: string, copy?: string): void {
-  window.sessionStorage.setItem(key, JSON.stringify([fileId, "takenCopied", copy]));
+/** Where another page of the person's says it for the file's next opening here, in whatever tab that is: the copy's ID, by them and the file. */
+const sentFrom = (user: string, fileId: string) => `leafen:office:kept-apart:${user}:${fileId}`;
+/**
+ * The file opening here says once that what its page left unsaved (leftSaves.ts), or was changed without the drive
+ * (offline.ts), is in a copy, a newer version come in; `user` where another page of theirs has made that, no file opening.
+ */
+export function sayKeptApart(fileId: string, copy?: string, user = ""): void {
+  if (!user) return window.sessionStorage.setItem(key, JSON.stringify([fileId, "takenCopied", copy]));
+  try {
+    window.localStorage.setItem(sentFrom(user, fileId), copy ?? "");
+  } catch { /* A browser that keeps nothing more: the copy is beside the file all the same. */ }
 }
 
 /** What the page says of the file having been opened again, and the copy what was changed here is in: its ID, "" where that isn't known, null where there is none. */
 export type Again = { said: MessageKey | null; copy: string | null };
 
-/** That, told once; null where it wasn't opened again. */
-export function openedAgain(fileId: string): Again | null {
-  const kept = window.sessionStorage.getItem(key);
-  if (!kept) return null;
-  const [id, why, copy] = JSON.parse(kept) as [string, Why, string?];
-  if (id !== fileId) return null;
-  window.sessionStorage.removeItem(key);
-  return { said: words[why] ?? null, copy: why === "newerCopied" || why === "takenCopied" ? copy ?? "" : null };
+/** That, told the person (`user`) once; null where it wasn't opened again, and nothing of it was sent elsewhere since. */
+export function openedAgain(fileId: string, user: string): Again | null {
+  const kept = window.sessionStorage.getItem(key), [id, why, copy] = kept ? (JSON.parse(kept) as [string, Why, string?]) : [""];
+  if (why && id === fileId) {
+    window.sessionStorage.removeItem(key);
+    return { said: words[why] ?? null, copy: why === "newerCopied" || why === "takenCopied" ? copy ?? "" : null };
+  }
+  const sent = window.localStorage.getItem(sentFrom(user, fileId));
+  if (sent === null) return null;
+  window.localStorage.removeItem(sentFrom(user, fileId));
+  return { said: words.takenCopied, copy: sent };
 }
 
 /** What keepApart answers of a copy that isn't theirs to open. */

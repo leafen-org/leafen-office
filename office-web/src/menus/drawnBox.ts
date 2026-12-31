@@ -12,7 +12,7 @@ export const noteDrawing = (kind: string | null): void => void (now = kind);
 /** A box at first, in points: its width, and a height the engine makes a line's. */
 export const firstBox = [300, 50] as const;
 /** A drag of less than this many points either way is a press: a hand moves a little. */
-const PRESS = 5;
+export const PRESS = 5;
 /** A box is no narrower than a letter or two; as low as a line it is left to the engine, which makes it a line's height. */
 const NARROW = 20;
 const LINE = 30;

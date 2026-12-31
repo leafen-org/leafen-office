@@ -1,7 +1,8 @@
 // Shortcuts as they are written for the person's computer: ⌘+Shift+V on a Mac, Ctrl+Shift+V elsewhere.
+import { keptByBrowser, onMac, pressedOnce, sameKeys } from "@leafen/shared-web/editorsKeys";
 import { t } from "../i18n";
 
-export const onMac = /Mac|iP(?:hone|ad|od)/u.test(navigator.platform);
+export { keptByBrowser, onMac, sameKeys };
 
 /** A Mac's keys by their names: ⌘, Ctrl, Option in the screen's words, Shift, Enter and the arrows. */
 const macNames = (part: string): string =>
@@ -29,22 +30,6 @@ if (typeof window !== "undefined") {
 /** Within this long of the first, the second press of a shortcut of two. */
 const secondWithin = 2_000;
 
-/** The same keys written either way (Cmd or Mod, the modifiers in any order) as one. */
-export const sameKeys = (keys: string): string => {
-  const parts = keys.split("+").map((part) => (part === "Cmd" ? "Mod" : part || "+"));
-  const key = parts.pop() ?? "";
-  return [...parts.sort(), key.toUpperCase()].join("+");
-};
-/**
- * Keys that no page in a tab has: the browser opens and closes tabs and windows with them, and turns to the next tab,
- * and the computer to the next program. Neither the menus nor the Keyboard shortcuts window say one for anything.
- */
-const kept = new Set([
-  "Mod+N", "Mod+T", "Mod+W", "Mod+Shift+N", "Mod+Shift+T", "Mod+Shift+W", "Mod+Tab", "Mod+Shift+Tab", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+PageUp", "Ctrl+PageDown",
-  ...(onMac ? ["Mod+Q", "Mod+H", "Mod+M", "Mod+Shift+[", "Mod+Shift+]"] : ["Mod+PageUp", "Mod+PageDown", "Ctrl+Alt+Tab", "Ctrl+Alt+Shift+Tab"]),
-].map(sameKeys));
-export const keptByBrowser = (keys: string): boolean => kept.has(sameKeys(keys));
-
 /** Whether a key press is these keys, by where the key is rather than what it types: ⌥/ types ÷ on a Mac. */
 export function pressed(keys: string, event: KeyboardEvent): boolean {
   const presses = keys.split(" ");
@@ -52,17 +37,7 @@ export function pressed(keys: string, event: KeyboardEvent): boolean {
     const last = [...before].reverse().find((one) => one.event !== event);
     return pressed(presses[presses.length - 1], event) && Boolean(last) && event.timeStamp - last!.at < secondWithin && pressed(presses[presses.length - 2], last!.event);
   }
-  const parts = keys.split("+").map((part) => part || "+");
-  const key = parts.pop() ?? "";
-  const wants = (part: string) => parts.includes(part);
-  const mod = wants("Mod") || wants("Cmd");
-  // Not a Mac: AltGr comes as Ctrl and Alt held, and writes the layout's letters, as } on the key of 0.
-  if (!onMac && event.ctrlKey && event.altKey && event.getModifierState("AltGraph")) return false;
-  if (event.altKey !== wants("Alt") || event.shiftKey !== wants("Shift")) return false;
-  if (event.metaKey !== (onMac && mod) || event.ctrlKey !== ((!onMac && mod) || wants("Ctrl"))) return false;
-  const code = /^[A-Z]$/u.test(key) ? `Key${key}` : /^\d$/u.test(key) ? `Digit${key}`
-    : ({ "/": "Slash", "=": "Equal", "-": "Minus", "`": "Backquote", "\\": "Backslash", "[": "BracketLeft", "]": "BracketRight", ",": "Comma", ".": "Period" } as Record<string, string>)[key];
-  return code ? event.code === code : event.key === (["Up", "Down", "Left", "Right"].includes(key) ? `Arrow${key}` : key);
+  return pressedOnce(keys, event);
 }
 
 /** Shortcuts of two presses: Ctrl+⌘ with each on a Mac, Ctrl+Alt elsewhere ("Ctrl+Mod+O Ctrl+Mod+U"). */

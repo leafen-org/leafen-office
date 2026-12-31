@@ -8,12 +8,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { loadSession } from "@leafen/shared-web/authSessionStore";
+import { useWhose } from "./commentWriters";
 import { clockTimes, documentMarks, marksAreDone, samePlace, settleSuggestion, toThread, type DocumentMarks, type Placed, type Thread } from "./documentMarks";
+import { scrollBy } from "./docPlace";
 import { useDraft, useGoesIn } from "./drafts";
 import { NewCard, SuggestionCard, ThreadCard, type Did } from "./EditorMarginCards";
 import type { EngineControl } from "./engine";
-import type { Call } from "./engineCalls";
-import { spokenBundle } from "./i18n";
+import { drawn, type Call } from "./engineCalls";
+import { spokenBundle, t } from "./i18n";
 import { keysWait } from "./held";
 import { keysToDocument } from "./keysBack";
 import { cardsApart, cardTops, madeWhen } from "./marginCards";
@@ -23,12 +25,18 @@ import type { Here } from "./menus/types";
 import { chosenNow, commentsAsked, sendComment, takeOutEmpty, type On } from "./newComment";
 import { cardsPast } from "./pagePlace";
 import { cardsBeside } from "./pageRow";
+import { Said } from "./refusals";
+import { keepsTheirs, seenAs, type Seen } from "./theirComments";
 import "./editor-margin.css";
 
 /** A page's point on the screen at 100%. */
 const pixels = 4 / 3;
 /** Between two pages, till two have been seen one under the other. */
 const pagesApart = 18;
+/** How long there has to be no card before the page stands without them: one written over another suggestion is gone for a moment. */
+const goneFor = 200;
+/** How long the cards may take to have moved once the document is scrolled. */
+const movesIn = 1000;
 /** Lines this near one another are one, along which the cards are in the order of their words. */
 const oneLine = 4;
 
@@ -93,6 +101,23 @@ function Beside({ control, cards, chosen, rulers, zoom, children }: { control: E
     cardsBox.addEventListener("wheel", wheel, { passive: false });
     return () => cardsBox.removeEventListener("wheel", wheel);
   }, [over, stage]);
+  // What is written in a card scrolled away from brings it in sight again, as a browser does with a box of its own: the engine is what scrolls these.
+  useEffect(() => {
+    const cardsBox = box.current;
+    if (!cardsBox || !over) return;
+    let coming = false;
+    const written = async ({ target }: Event) => {
+      const [on, view] = [target as Element, cardsBox.parentElement!].map((one) => one.getBoundingClientRect());
+      if (coming || (on.top >= view.top && on.bottom <= view.bottom)) return;
+      coming = true;
+      await scrollBy(control, view.top + view.height / 2 - on.top - on.height / 2).catch(() => undefined);
+      // Asked again before it has moved, it went as far once more.
+      for (const end = Date.now() + movesIn; Math.abs((target as Element).getBoundingClientRect().top - on.top) < 1 && Date.now() < end;) await drawn();
+      coming = false;
+    };
+    cardsBox.addEventListener("input", written);
+    return () => cardsBox.removeEventListener("input", written);
+  }, [over, control]);
   // One being written has the keys before anything is known of its place, and keeps its box whatever the engine shows meanwhile.
   if (!stage || !(over || cards.some(({ key }) => key === "new"))) return null;
   const [viewLeft, viewTop, viewWidth, viewHeight] = seen?.view ?? [0, 0, 0, 0];
@@ -124,9 +149,14 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
 }) {
   const language = spokenBundle() || "en";
   const me = loadSession()?.user.name ?? "";
+  const whose = useWhose();
+  const latest = useRef({ whose, onFailed });
+  latest.current = { whose, onFailed };
   const [marks, setMarks] = useState<DocumentMarks | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** One written is on its way into the document, and has no card till it is read there. */
+  const [sending, setSending] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const written = [draft?.words ?? "", ...Object.values(answers)].some((words) => words.trim());
   useDraft(written);
@@ -142,6 +172,10 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
   const asked = useRef(0);
   const known = useRef<DocumentMarks | null>(null);
   const pressed = useRef(false);
+  /** What there was with the engine's own list open, in which everyone's is anyone's. */
+  const seen = useRef<Seen | null>(null);
+  /** What was done in the engine's list to another's comment, while it is undone: nothing is read meanwhile. */
+  const keeping = useRef<Promise<DocumentMarks | null>>(Promise.resolve(null));
   /** Whether the engine's own list of all the comments is there; and the comment opened again in it, which is chosen once it goes. */
   const listed = useRef(false);
   const reopened = useRef<string | null>(null);
@@ -152,7 +186,8 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
   const empty = useRef<Set<string> | null>(null);
   const read = useCallback(async (): Promise<void> => {
     const turn = ++asked.current;
-    const now = await documentMarks(control).catch(() => null);
+    await keeping.current;
+    let now = await documentMarks(control, bytes()).catch(() => null);
     if (!now || turn !== asked.current) return;
     const none = now.threads.filter(({ text, replies }) => !text && !replies.length), named = ({ id, date }: Thread) => `${id} ${date}`;
     empty.current ??= new Set(none.map(named));
@@ -164,24 +199,38 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
       if (turn !== asked.current) return;
     }
     const was = known.current;
+    // One taken away as the list opened is gone before anything was read with the list there: what was read last had it.
+    const before = seen.current ?? (was && { marks: was, words: null });
+    if (before) {
+      const kept = await (keeping.current = keepsTheirs(control, before, now, latest.current.whose, bytes).catch(() => null));
+      if (kept) latest.current.onFailed(new Said(t("comments.notYours")));
+      if (turn !== asked.current) return;
+      now = kept ?? now;
+    }
+    const all = listed.current ? await seenAs(control, now).catch(() => null) : null;
+    if (turn !== asked.current) return;
+    seen.current = all;
     known.current = now;
+    const { within } = now;
     if (listed.current) reopened.current = now.threads.find(({ key, resolved }) => !resolved && was?.threads.find((one) => one.key === key)?.resolved)?.key ?? reopened.current;
     setMarks((before) => (before && JSON.stringify([before.threads, before.suggestions, [...before.places]]) === JSON.stringify([now.threads, now.suggestions, [...now.places]]) ? before : now));
     const stayed = was?.caret && now.caret && samePlace(was.caret, now.caret);
-    if (!picked.current && (!stayed || pressed.current || was.within !== now.within)) setChosen(now.within);
+    if (!picked.current && (!stayed || pressed.current || was.within !== within)) setChosen(within);
     pressed.current = picked.current = false;
-  }, [control]);
+  }, [control, bytes]);
   useEffect(() => void read(), [read, here]);
   useEffect(() => marksAreDone(() => void read()), [read]);
   useEffect(() => {
     const press = (event: PointerEvent) => {
+      // Scrolled by its bar, the document is no more pressed than by the wheel.
+      if (control.onBar?.(event)) return;
       if (event.target instanceof HTMLCanvasElement && event.target.closest(".office-stage")) [pressed.current, picked.current] = [true, false];
       // A comment with nothing written yet goes as anything else is pressed.
       if (!(event.target instanceof Element && event.target.closest(".editor-margin [data-card=new]"))) setDraft((now) => (now?.words.trim() ? now : null));
     };
     window.addEventListener("pointerdown", press, true);
     return () => window.removeEventListener("pointerdown", press, true);
-  }, []);
+  }, [control]);
 
   // The words of what is said show marked while something said is open: the engine marks what is resolved, too.
   const openThreads = useMemo(() => (marks?.threads ?? []).filter(({ resolved }) => !resolved), [marks]);
@@ -226,11 +275,15 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
     return all.sort(({ at: one }, { at: other }) => (!one || !other ? Number(!one) - Number(!other)
       : one.page - other.page || (Math.abs(one.y - other.y) > oneLine ? one.y - other.y : one.x - other.x)));
   }, [marks, openThreads, Boolean(draft), draft?.at, draft?.opening, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The page makes room for the first of them where it must.
-  const any = cards.length > 0;
+  // The page makes room for the first of them, and stands in the middle again once the last goes, not as they are listed
+  // by the engine instead. Till they are read it stands as it was opened (pageRow.ts).
+  const any = Boolean(draft) || sending || (marks && [...openThreads, ...marks.suggestions].some(({ key }) => marks.places.has(key)));
   useLayoutEffect(() => {
-    cardsBeside(any);
-    commentsMayCome();
+    if (any === null) return;
+    const tell = () => (cardsBeside(any), commentsMayCome());
+    if (any) return tell();
+    const later = window.setTimeout(tell, goneFor);
+    return () => window.clearTimeout(later);
   }, [any]);
   useEffect(() => () => cardsBeside(false), []);
 
@@ -246,7 +299,8 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
   const send = useCallback(async ({ on, words }: Draft) => {
     if (!words.trim()) return;
     setDraft(null);
-    await does(async () => sendComment(control, await on, words.trim()));
+    setSending(true);
+    await does(async () => sendComment(control, await on, words.trim())).finally(() => setSending(false));
   }, [control, does]);
   const answer = useCallback((key: string, id: number, text: string) => {
     setAnswers(({ [key]: _, ...left }) => left);
@@ -279,9 +333,9 @@ export function EditorMargin({ control, here, bytes, off, ran, onFailed }: {
         rewrite: (id, text) => act(["review.editComment", { id, text }]),
         remove: (id) => act(["review.deleteComment", { id }]),
       };
-      return thread && <ThreadCard key={key} thread={thread} when={when} chosen={key === now} me={me} did={did} onChoose={() => choose(key)}
+      return thread && <ThreadCard key={key} thread={thread} when={when} chosen={key === now} whose={whose} did={did} onChoose={() => choose(key)}
         answer={answers[key] ?? ""} onAnswer={(words) => setAnswers((all) => ({ ...all, [key]: words }))} />;
     });
-  }, [cards, openThreads, marks, draft, now, me, when, answers, control, does, send, answer, choose]);
+  }, [cards, openThreads, marks, draft, now, me, whose, when, answers, control, does, send, answer, choose]);
   return <Beside control={control} cards={cards} chosen={now} rulers={here.view.ruler !== false} zoom={here.view.zoom}>{drawn}</Beside>;
 }

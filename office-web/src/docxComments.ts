@@ -4,12 +4,15 @@
 // The file is read as a zip here, its parts inflated by the browser's own
 // DecompressionStream; a part kept otherwise than stored or deflated (or a
 // zip64 file) has no comments read.
-import { zipOf } from "./ods/odsZip";
+import { googleWrote } from "@leafen/shared-web/googleWrote";
+import { zipOf } from "@leafen/shared-web/zipParts";
 import { entriesOf, partOf } from "./zip";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /** Where Word keeps when a comment was written by universal time: by a name of its own, which each comment's last paragraph has. */
 export const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+/** Where it keeps what a comment is an answer to, and whether it is resolved: by the same name. */
+const W15 = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const W16CEX = "http://schemas.microsoft.com/office/word/2018/wordml/cex";
 
@@ -69,6 +72,14 @@ export function utcOf(ids: string | null, dates: string | null): (paragraph: str
   return (paragraph) => written.get(names.get(paragraph) ?? "") ?? "";
 }
 
+/** Whether a comment is resolved, by the name of its last paragraph; an answer is with what it answers. */
+export function resolvedOf(threads: string | null): (paragraph: string) => boolean {
+  if (!threads) return () => false;
+  const own = (one: Element, name: string) => one.getAttributeNS(W15, name) ?? "";
+  const all = new Map([...parse(threads).getElementsByTagNameNS(W15, "commentEx")].map((one) => [own(one, "paraId"), { of: own(one, "paraIdParent"), done: /^(?:1|true)$/u.test(own(one, "done")) }]));
+  return (paragraph) => Boolean((all.get(all.get(paragraph)?.of ?? "") ?? all.get(paragraph))?.done);
+}
+
 /** The marks a comment has among a document's words: where it starts and ends, and its own. */
 const marks = /<(?:\w+:)?comment(?:RangeStart|RangeEnd|Reference)\b[^>]*?(?:\/>|>\s*<\/[^>]+>)/gu;
 
@@ -95,6 +106,8 @@ export async function docxComments(bytes: Uint8Array): Promise<(Said & { on: str
   );
   if (!comments || !body) return [];
   const said = saidIn(comments, utcOf(ids ?? null, dates ?? null));
+  // Some files have universal times where the others have what the clock said (googleWrote.js).
+  const google = await googleWrote((entriesOf(bytes) ?? []).map(({ name }) => name), () => body);
   // The words between each comment's range start and end, the body walked in order.
   const open = new Map<string, string>();
   const on = new Map<string, string>();
@@ -106,6 +119,6 @@ export async function docxComments(bytes: Uint8Array): Promise<(Said & { on: str
   }
   return [...on].flatMap(([id, words]) => {
     const one = said.get(id);
-    return one?.text ? [{ ...one, on: words.trim() }] : [];
+    return one?.text ? [{ ...one, dateUtc: one.dateUtc || (google ? one.date : ""), on: words.trim() }] : [];
   });
 }

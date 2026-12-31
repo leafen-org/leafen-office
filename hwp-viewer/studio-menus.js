@@ -65,7 +65,9 @@
     const cells = Boolean(input?.cursor?.isInCellSelectionMode?.()), apart = Boolean(input?.isInSeparateCaretSpace?.() || cells);
     // There, in a table's cell and in a text box, the studio puts no line.
     const boxed = apart || input?.getCursorPosition()?.parentParaIndex !== undefined;
-    return { char, para, style, styles, enabled, on, ruler, zoom, showControlCodes, showParagraphMarks, inTable, hasSelection, cells, picture, boxed, apart };
+    // Words chosen in one of the first three, which the studio's own word for a choice leaves out (studio-notes.js).
+    const aside = Boolean(enabled["edit:copy"] && input?.isInSeparateCaretSpace?.());
+    return { char, para, style, styles, enabled, on, ruler, zoom, showControlCodes, showParagraphMarks, inTable, hasSelection, cells, aside, picture, boxed, apart };
   };
   // The cells a place in a table or a text box is in, from the outermost.
   const cellPathOf = (at) => (at.cellPath?.length ? at.cellPath : [{ controlIndex: at.controlIndex, cellIndex: at.cellIndex ?? 0, cellParaIndex: at.cellParaIndex ?? 0 }]);
@@ -165,9 +167,10 @@
   };
   // Puts a picture in the text where the caret is, in place of what is chosen, as large as it is or as its place lets it,
   // as the studio puts in one dropped on the page; whether it could.
-  const putPicture = async (file) => {
+  const putPicture = async (given) => {
     const input = services?.getInputHandler();
     if (!input || input.isInSeparateCaretSpace?.()) return false;
+    const file = await leafenUpright.picture(given);
     const picture = await createImageBitmap(file);
     const { width, height } = picture;
     picture.close();
@@ -423,9 +426,11 @@
     }
     document.documentElement.classList.toggle("leafen-no-ruler", !shown);
   };
-  // The studio's Insert › Picture asks a file chooser for one: the one the app picked, while it waits.
+  // The studio's Insert › Picture asks a file chooser for one: the one the app picked, while it waits. It has a photo
+  // upright either way, and so has the one that puts another in a picture's place (uprightPicture.js).
   const choose = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function click() {
+    if (this.type === "file") this.addEventListener("change", leafenUpright.chosen, true);
     if (this.type !== "file" || !picture) return choose.call(this);
     const files = new DataTransfer();
     files.items.add(picture);

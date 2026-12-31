@@ -119,23 +119,22 @@
     await frame();
   };
   // The words picked over the file's pages are picked in the studio, dragged over from the first letter to the last:
-  // whether what it has chosen then is those (studio-menus.js).
+  // whether what it has chosen then is those (studio-presses.js).
   const pickTo = async (from, { x, y }, words) => {
-    const squeezed = (text) => String(text ?? "").replace(/[\s\u00AD\u200B\uFFFC]+/gu, "");
     const at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, detail: 1, pointerId: 1, isPrimary: true, pointerType: "mouse" };
     const tellAt = (on, kinds, place, buttons) => {
       for (const [type, Kind] of kinds) on?.dispatchEvent(new Kind(type, { ...at, clientX: place.x, clientY: place.y, buttons }));
     };
     const on = document.elementFromPoint(from.x, from.y);
     tellAt(on, [["pointerdown", PointerEvent], ["mousedown", MouseEvent]], from, 1);
+    const picks = window.leafenPicks?.();
     for (const part of [0.5, 1]) {
       const place = { x: from.x + (x - from.x) * part, y: from.y + (y - from.y) * part };
       tellAt(document.elementFromPoint(place.x, place.y) ?? on, [["pointermove", PointerEvent], ["mousemove", MouseEvent]], place, 1);
-      await frame();
+      picks?.dragged();
     }
     tellAt(document.elementFromPoint(x, y) ?? on, [["pointerup", PointerEvent], ["mouseup", MouseEvent]], { x, y }, 0);
-    await frame();
-    return squeezed(window.leafenChosen?.()) === squeezed(words);
+    return Boolean(picks?.are(words));
   };
   // Whether the caret stands in a page: not where a press chose a picture, over which what is typed would go.
   const caretIn = ({ x, y, width, height }) => {
@@ -335,7 +334,9 @@
       print: () => {
         const title = document.title;
         const pages = pagesOf(printed).map(async (page) => ({ ...page, svg: await window.leafenFormulas.carried(page.svg) }));
-        void Promise.all(pages).then((all) => hand({ leafenStudio: "print", title, pages: all, pdf: !inWindow }));
+        // The fonts it draws them with, by the file's names: its drawings only name them.
+        const fonts = [...document.fonts].filter(({ status }) => status === "loaded").map(({ family }) => family.replace(/^["']|["']$/gu, ""));
+        void Promise.all(pages).then((all) => hand({ leafenStudio: "print", title, pages: all, fonts: [...new Set(fonts)], pdf: !inWindow }));
       },
       close: () => undefined,
     };

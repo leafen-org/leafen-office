@@ -10,7 +10,8 @@ export const protect: Do = (doing) => doing.ask({
 
 /** Without a password where the sheet has none; else it is asked for, and again where it is another. */
 export const unprotect: Do = async (doing) => {
-  const lift = (given: object) => quietly(doing)("review.unprotectSheet", given).then(() => true, () => false);
+  // Read anew once it is open, as after a line that runs a command: the buttons for its cells' looks aren't greyed any more.
+  const lift = (given: object) => quietly(doing)("review.unprotectSheet", given).then(() => (void doing.run("document.inspect"), true), () => false);
   const ask = (said?: string) => doing.ask({
     title: "data.unprotect", ...(said ? { said } : {}), fields: [{ name: "password", label: "sealed.password" }], press: "ask.apply",
     // Once this window has shut.

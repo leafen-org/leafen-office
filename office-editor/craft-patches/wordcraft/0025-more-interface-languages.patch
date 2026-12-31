@@ -30,7 +30,7 @@ index 79e8c33..8110739 100644
  
      /// A name in every script the app ships must draw in the window caption, comments and the
 diff --git a/crates/ui-egui/src/i18n.rs b/crates/ui-egui/src/i18n.rs
-index 95251e2..054667e 100644
+index cf23fac..b127c0d 100644
 --- a/crates/ui-egui/src/i18n.rs
 +++ b/crates/ui-egui/src/i18n.rs
 @@ -77,7 +77,7 @@ pub struct LangInfo {

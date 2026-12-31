@@ -3,6 +3,7 @@
 // Korean, a word of Japanese — only where the keys already were as its first key came, so they are in a field of the page's
 // from the start (keysAhead.ts), and what is written there goes into the box. Enter puts it there too, with nothing in it, and
 // Escape ends the drawing. Any other key is the editor's, as with no tool taken.
+import { keptFromBrowser } from "@leafen/shared-web/editorsKeys";
 import { fieldEnter, fieldEscape, imeStarting } from "@leafen/shared-web/fieldKeyBoundary";
 import type { EngineControl } from "../engine";
 import { keysAhead, type KeysAhead } from "../keysAhead";
@@ -38,7 +39,7 @@ export function keysForBox(control: EngineControl, canvas: HTMLCanvasElement | n
     keys?.left();
     keys = null;
     canvas?.focus({ preventScroll: true });
-    window.setTimeout(() => event.defaultPrevented || canvas?.dispatchEvent(new KeyboardEvent("keydown", event)));
+    window.setTimeout(() => (event.defaultPrevented && !keptFromBrowser(event)) || canvas?.dispatchEvent(new KeyboardEvent("keydown", event)));
     window.clearTimeout(again);
     again = window.setTimeout(taken, againMs);
   }, at);

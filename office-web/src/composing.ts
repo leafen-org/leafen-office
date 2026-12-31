@@ -5,7 +5,8 @@
 // closing the page — would have all but the letter just written, so it has it
 // ended first.
 
-import { held, settled } from "./held";
+import { endsLetterIn } from "@leafen/shared-web/letterEnds";
+import { held, keysWait, settled } from "./held";
 import { besideDocument } from "./keysBack";
 
 /** What a letter is being put together in, if one is. */
@@ -38,8 +39,7 @@ export const unwritten = (kind: string, canvas: HTMLElement | null) => held() ||
 /** Ends the letter being put together in the document, as the page is left: an engine takes it as it next draws. */
 export function endLetterAtOnce(): void {
   const typed = letterInDocument() ? box : null;
-  typed?.blur();
-  typed?.focus({ preventScroll: true });
+  if (typed) endsLetterIn(typed);
 }
 
 /** Till the input method has ended a letter itself, as a Mac's does with the key it passes on; two pictures, past which it isn't about to. */
@@ -59,14 +59,18 @@ export async function endLetter(): Promise<boolean> {
   const given = letterInDocument();
   // Ended from here while the input method was about to, it was written twice.
   await endsItself(typed);
-  if (box === typed) {
-    typed.blur();
-    typed.focus({ preventScroll: true });
-  }
+  if (box === typed) endsLetterIn(typed);
   // An engine takes what it was told with the next picture it draws.
   await drawn();
   return given;
 }
+
+/**
+ * Does what a key asks for once the letter before it has ended. In its turn (`inTurn`) what is typed next waits for it; and
+ * a key that waited itself comes after the letter before it, maybe with the next one begun, which isn't broken in two.
+ */
+export const afterLetter = (does: () => Promise<unknown>, inTurn: boolean): Promise<unknown> => (
+  inTurn ? keysWait((held() ? Promise.resolve(false) : endLetter()).then(does)) : endLetter().then(does));
 
 /** Has all the person wrote in the document as it stands, what waits behind a paste first. Answers whether it was given anything. */
 export async function endWriting(): Promise<boolean> {

@@ -6,6 +6,7 @@ import { formatNumber, t, type MessageKey } from "../i18n";
 import { checklistLines, checklistOf, listOptionsLine } from "./wordLists";
 import { accessibilityLine } from "./accessibilitySettings";
 import { headersAndFooters } from "./headerFooterWindow";
+import { indentMore } from "./wordIndent";
 import { countBoth, liveCountOn, setLiveCount } from "./LiveWordCount";
 import { keptLine, onPages } from "./viewKept";
 import { onMac, twoPresses } from "./keys";
@@ -252,7 +253,7 @@ export const wordMenus: Menu[] = [
         runs("insert.columnBreak", "layout.break", { kind: "column" }),
         runs("insert.sectionNext", "layout.break", { kind: "nextPage" }),
         runs("insert.sectionHere", "layout.break", { kind: "continuous" }),
-      ]),
+      ], { off: (here) => Boolean(here.table) }),
       {
         label: "insert.bookmark",
         do: (doing) => doing.ask({ title: "insert.bookmark", fields: [{ name: "name", label: "ask.name" }], press: "ask.insert", then: ({ name }) => bookmark(doing, name.replace(/\s+/gu, "_")) }),
@@ -300,7 +301,7 @@ export const wordMenus: Menu[] = [
         "line",
         ...styleMenu,
       ]),
-      under("format.align", [...aligns, "line", runs("format.indent", "para.indent", undefined, { keys: indentKeys }), runs("format.outdent", "para.outdent", undefined, { keys: outdentKeys }), runs("format.indentOptions", "para.dialog")]),
+      under("format.align", [...aligns, "line", { label: "format.indent", keys: indentKeys, own: true, waits: true, do: indentMore }, runs("format.outdent", "para.outdent", undefined, { keys: outdentKeys }), runs("format.indentOptions", "para.dialog")]),
       under("format.spacing", spacings),
       under("format.columns", [...columns, "line", {
         label: "format.moreColumns",
@@ -430,7 +431,7 @@ export const wordTools: Tool[] = [
   { icon: "numbering", label: "tool.numbersDo", keys: "Mod+Shift+7", own: true, do: (doing) => doing.run("para.numbering"), listLabel: "tool.numbersMenu",
     lines: numbers },
   { icon: "outdent", label: "format.outdent", keys: outdentKeys, do: (doing) => doing.run("para.outdent") },
-  { icon: "indent", label: "format.indent", keys: indentKeys, do: (doing) => doing.run("para.indent") },
+  { icon: "indent", label: "format.indent", keys: indentKeys, do: indentMore },
   { icon: "clear", label: "format.clear", keys: "Mod+\\", do: (doing) => doing.run("format.clear") },
 ];
 /** Greyed, as what would change the document is while it is only read. */

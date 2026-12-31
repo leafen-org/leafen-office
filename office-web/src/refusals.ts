@@ -5,6 +5,7 @@
 // screen's own says only that it couldn't be done, its English the log having only what kind
 // it is and where (shared-web failureLog).
 import { logFailure } from "@leafen/shared-web/failureLog";
+import { admissionRefusal } from "@leafen/shared-web/serverBusy";
 import { t, type MessageKey } from "./i18n";
 import type { ErrorBody, FullStorage } from "./errorsWire.generated";
 
@@ -78,11 +79,15 @@ const byStatus: Record<number, MessageKey> = {
   413: "refused.tooLarge", 429: "refused.tooMany", 502: "refused.network", 504: "refused.network", 507: "refused.storage",
 };
 
-/** The refusal an answer that isn't ok is; `doing` says for a log what was asked. */
+/**
+ * The refusal an answer that isn't ok is; `doing` says for a log what was asked. The host's, which has no words, of what
+ * the drive's file was held for all the while it was asked again is one the drive's API answers as its own (backendError).
+ */
 export async function refusalOf(response: Response, doing = ""): Promise<Refusal> {
+  const busy = await admissionRefusal(response);
   const body = (await response.json().catch(() => null)) as { error?: Partial<ErrorBody> } | null;
   const english = body?.error?.message ?? response.statusText;
-  return new Refusal(response.status, body?.error?.errors?.[0]?.reason ?? "", doing ? `${doing}: ${english}` : english, body?.error?.leafenStorage);
+  return new Refusal(response.status, body?.error?.errors?.[0]?.reason ?? (busy ? "backendError" : ""), doing ? `${doing}: ${english}` : english, body?.error?.leafenStorage);
 }
 
 /** What to show of an error, whatever it is. */

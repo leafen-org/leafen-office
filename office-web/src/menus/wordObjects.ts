@@ -2,6 +2,7 @@
 import { aside, type Call } from "../engineCalls";
 import { columnTypeLine } from "./smartChips";
 import { quietly, runs, type Ask, type Do, type Doing, type Line } from "./types";
+import { altAsk, isFileName } from "./altWords";
 import { objectNow, type WordObject } from "./wordObjectChosen";
 import { t, type MessageKey } from "../i18n";
 
@@ -17,11 +18,14 @@ export const borderLines: Line[] = [
 const asIs = (ask: (now: WordObject | null, run: Doing["run"]) => Ask): Do => async (doing) => doing.ask(ask(await objectNow(engineOf(doing)), doing.run));
 /** The alt text of a picture, a chart or a shape. */
 export const altTextLine: Line = {
-  label: "image.altText",
-  do: asIs((now, run) => ({
-    title: "image.altText", fields: [{ name: "text", label: "ask.altText", kind: "lines", value: now?.alt, optional: true }], press: "ask.apply",
-    then: ({ text = "" }) => run(now && now.kind !== "picture" ? "object.altText" : "picture.altText", { text }),
-  })),
+  label: "image.altText", own: true, opens: true, alsoKeys: "Mod+Alt+Y", ownWhen: (here) => Boolean(here.object && !here.boxed),
+  do: (doing) => {
+    const now = objectNow(engineOf(doing));
+    doing.ask(altAsk(now.then((object) => object?.alt ?? ""), async (text) => {
+      const kind = (await now)?.kind ?? "picture";
+      return doing.run(kind === "picture" ? "picture.altText" : "object.altText", { text });
+    }));
+  },
 };
 const sides = ["left", "top", "right", "bottom"] as const;
 /** The size of a picture with that much of its sides cropped, as large as it is drawn now: with none told, the engine stretches what is left over the whole. */
@@ -56,12 +60,19 @@ export const imageLines: Line[] = [
     }),
   },
   altTextLine,
-  { label: "image.replace", do: (doing) => doing.picture(({ base64 }) => doing.run("picture.change", { data: base64 })) },
+  { label: "image.replace", do: (doing) => doing.picture(async ({ base64, name }) => {
+    const now = await objectNow(engineOf(doing));
+    await doing.run("picture.change", { data: base64 });
+    if (isFileName(now?.alt)) await doing.run("picture.altText", { text: name ?? "" });
+  }) },
   { label: "image.reset", do: async (doing) => {
     const now = await objectNow(engineOf(doing));
     await doing.run("picture.reset");
-    // The engine shows all of it again in the room of what was left.
-    if (now?.crop.some(Boolean)) await doing.run("picture.size", { ...sizeCut(now, [0, 0, 0, 0]), lockAspect: false });
+    // The engine shows all of it again in the room of what was left: it is as wide as that was, and as high as the whole
+    // picture is at that width, as on a slide (slidePictures.ts).
+    if (!now?.crop.some(Boolean)) return;
+    const { width, height } = sizeCut(now, [0, 0, 0, 0]);
+    await doing.run("picture.size", { width: now.width, height: (now.width * height) / width, lockAspect: false });
   } },
   {
     label: "image.crop",

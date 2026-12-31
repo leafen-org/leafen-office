@@ -1,8 +1,8 @@
 diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
-index 5530878..37eece1 100644
+index 70779bd..c44146b 100644
 --- a/crates/engine/src/cmd/tools/compare.rs
 +++ b/crates/engine/src/cmd/tools/compare.rs
-@@ -456,28 +456,42 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx:
+@@ -1269,32 +1269,46 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx:
                  let run = ops.get(k..).unwrap_or_default().iter().take_while(|o| **o != Op::Same).count();
                  let dels = ops.get(k..k + run).unwrap_or_default().iter().filter(|o| **o == Op::Del).count();
                  let inss = run - dels;
@@ -12,18 +12,22 @@ index 5530878..37eece1 100644
 -                        (Some(Block::Para(pa)), Some(Block::Para(pb))) => out.push(para_block(word_diff(doc, pa, pb, ctx))),
 -                        _ => {
 -                            if let Some(x) = a {
--                                out.push(Arc::new(mark_block(
--                                    x,
--                                    &|c| {
--                                        // An existing deletion is another author's: keep their revision
--                                        // stamp instead of re-attributing the paragraph to this compare.
--                                        c.del.get_or_insert(ctx.del);
--                                    },
--                                    &|_| {},
--                                )));
+-                                out.push(Arc::new(mark_block(x, &|c| {
+-                                    // An existing deletion is another author's: keep their revision
+-                                    // stamp instead of re-attributing the paragraph to this compare.
+-                                    c.del.get_or_insert(ctx.del);
+-                                })));
 -                            }
 -                            if let Some(x) = b {
--                                out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins), &|c| c.del = None)));
+-                                let mut blk = (**x).clone();
+-                                strip_block_revisions(&mut blk, ctx.preserve_del);
+-                                mark_block_mut(&mut blk, &|c| {
+-                                    if ctx.preserve_del.is_none() {
+-                                        c.del = None;
+-                                    }
+-                                    c.ins = Some(ctx.ins);
+-                                });
+-                                out.push(Arc::new(blk));
 +                // Tables of the same rows and cells pair up too, in order, and are diffed cell by cell; what lies
 +                // between them pairs up as above.
 +                let (gone, come) = (old.get(i..i + dels).unwrap_or_default(), new.get(j..j + inss).unwrap_or_default());
@@ -38,18 +42,22 @@ index 5530878..37eece1 100644
 +                            (Some(Block::Para(pa)), Some(Block::Para(pb))) => out.push(para_block(word_diff(doc, pa, pb, ctx))),
 +                            _ => {
 +                                if let Some(x) = a {
-+                                    out.push(Arc::new(mark_block(
-+                                        x,
-+                                        &|c| {
-+                                            // An existing deletion is another author's: keep their revision
-+                                            // stamp instead of re-attributing the paragraph to this compare.
-+                                            c.del.get_or_insert(ctx.del);
-+                                        },
-+                                        &|_| {},
-+                                    )));
++                                    out.push(Arc::new(mark_block(x, &|c| {
++                                        // An existing deletion is another author's: keep their revision
++                                        // stamp instead of re-attributing the paragraph to this compare.
++                                        c.del.get_or_insert(ctx.del);
++                                    })));
 +                                }
 +                                if let Some(x) = b {
-+                                    out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins), &|c| c.del = None)));
++                                    let mut blk = (**x).clone();
++                                    strip_block_revisions(&mut blk, ctx.preserve_del);
++                                    mark_block_mut(&mut blk, &|c| {
++                                        if ctx.preserve_del.is_none() {
++                                            c.del = None;
++                                        }
++                                        c.ins = Some(ctx.ins);
++                                    });
++                                    out.push(Arc::new(blk));
 +                                }
                              }
                          }
@@ -64,7 +72,7 @@ index 5530878..37eece1 100644
                  }
                  i += dels;
                  j += inss;
-@@ -1333,6 +1347,25 @@ fn remap_note_refs(b: &Block, map: &std::collections::HashMap<u32, u32>, depth:
+@@ -2150,6 +2164,25 @@ fn remap_note_refs(b: &Block, map: &std::collections::HashMap<u32, u32>, depth:
      }
  }
  
@@ -88,10 +96,10 @@ index 5530878..37eece1 100644
 +}
 +
  /// Emit a matched (`Op::Same`) table pair into `out`. Layout-only or media-identical matches keep
- /// the revised table as on `main`; tables with media differences are diffed cell by cell when
- /// compatible and within [`wordcraft_doc::table::MAX_TABLE_DEPTH`], or otherwise preserve the
+ /// the revised table while preserving destination-side base `fmt_change` records
+ /// wherever visible properties match; tables with media differences are diffed cell by cell when
 diff --git a/crates/engine/src/cmd/tools/tests.rs b/crates/engine/src/cmd/tools/tests.rs
-index d2eee75..efbdaa3 100644
+index 58fbc6d..720e6e4 100644
 --- a/crates/engine/src/cmd/tools/tests.rs
 +++ b/crates/engine/src/cmd/tools/tests.rs
 @@ -2,6 +2,7 @@ use super::*;
@@ -99,9 +107,9 @@ index d2eee75..efbdaa3 100644
  mod compare_bytes;
  mod compare_stage0;
 +mod compare_tables;
+ mod compare_tracked_deletions;
  
  #[test]
- fn compare_marks_changes() {
 diff --git a/crates/engine/src/cmd/tools/tests/compare_tables.rs b/crates/engine/src/cmd/tools/tests/compare_tables.rs
 new file mode 100644
 index 0000000..c718ba8

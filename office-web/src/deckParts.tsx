@@ -87,12 +87,13 @@ export function Thumbnail({ viewer, index, width }: { viewer: Viewer | null; ind
  * Lays the light view's slides out in `place` one in view at a time, as large as the
  * room lets them be: each as tall as the view, the next a wheel's turn away. The one in
  * view is told as the deck is scrolled, for the filmstrip to mark and its notes to show,
- * and stays in view (`current`) as the room, or the size picked, changes.
+ * and stays in view (`current`) as the room, or the size picked, changes. A deck just drawn
+ * stays where it was opened at, or, `placed`, comes to `current` too.
  */
-export function useOneAtATime(place: () => HTMLElement | null, on: boolean, deps: unknown[], sized: () => number | null, current: number, tell: (index: number) => void): void {
+export function useOneAtATime(place: () => HTMLElement | null, on: boolean, deps: unknown[], sized: () => number | null, current: number, tell: (index: number) => void, placed = false): void {
   const at = useRef(current);
   at.current = current;
-  // The deck laid out before: one just drawn stays where it was opened at.
+  // The deck laid out before.
   const known = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const deck = on ? place() : null;
@@ -119,7 +120,7 @@ export function useOneAtATime(place: () => HTMLElement | null, on: boolean, deps
       if (Math.abs(slide.offsetWidth - width) > 2) settled = false;
       else if (!settled) {
         settled = true;
-        if (known.current === deck) showSlide(deck, at.current);
+        if (placed || known.current === deck) showSlide(deck, at.current);
         else tell(slideShown(deck));
         known.current = deck;
       }

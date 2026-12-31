@@ -4,11 +4,17 @@
 // away, for a letter whose face couldn't be had to be seen as the box it is; the presentations, which let go of no
 // face, are handed one of boxes over it, a little lighter.
 
+import { handFont } from "./font-handed.js";
+
 /** The letters faces are read for as they are written (fonts.js filesWritten): wide ones, and those of the scripts written narrow. */
 const wide = [[0x1100, 0x11FF], [0x2010, 0x2BFF], [0x2E80, 0x9FFF], [0xA960, 0xA97F], [0xAC00, 0xD7FB], [0xF900, 0xFAFF], [0xFE10, 0xFE6F], [0xFF00, 0xFFEF], [0x1F000, 0x1FAFF], [0x20000, 0x323AF]];
 const narrow = [[0x0980, 0x109F], [0x1200, 0x139F], [0x1780, 0x17FF], [0x19E0, 0x19FF], [0x2D80, 0x2DDF], [0xA9E0, 0xA9FF], [0xAA60, 0xAA7F], [0xAB00, 0xAB2F]];
-/** Arabic, Hebrew and Hindi: the word processor lends its windows the first face handed that has these, for good. Their own are small, and soon there. */
-const lent = [[0x0590, 0x08FF], [0x0900, 0x097F], [0xA8E0, 0xA8FF], [0xFB1D, 0xFDFF], [0xFE70, 0xFEFC]];
+/**
+ * Arabic, Hebrew and Hindi: the word processor lends its windows, the cards of comments among them, the first face handed
+ * that has a certain letter of these, for good. Arabic and Hebrew have a face from the start; of Hindi it is ka, which
+ * alone isn't blank there. Hindi's face is ready to hand over soon after a document is open (font-files.js readyHindi).
+ */
+const lent = [[0x0590, 0x08FF], [0xFB1D, 0xFDFF], [0xFE70, 0xFEFC], [0x0915, 0x0915]], hindi = [[0x0900, 0x0914], [0x0916, 0x097F], [0xA8E0, 0xA8FF]];
 
 const u16 = (...all) => all.flatMap((one) => [(one >> 8) & 255, one & 255]);
 const u32 = (...all) => all.flatMap((one) => u16(one >>> 16, one & 65535));
@@ -32,7 +38,7 @@ function face(kind, weight, boxes) {
   const advances = [600, 1000, 600];
   const glyphs = advances.map((width) => (boxes ? box(width) : []));
   const names = [[1, family], [2, `Waiting ${weight}`], [4, `${family} ${weight}`], [6, `LeafenWaiting-${weight}`]].map(([id, text]) => [id, words(text)]);
-  const groups = [...wide.map((range) => [...range, 1]), ...[...narrow, ...(kind === "pptx" ? lent : [])].map((range) => [...range, 2])].sort(([a], [b]) => a - b);
+  const groups = [...wide.map((range) => [...range, 1]), ...[...narrow, ...hindi, ...(kind === "pptx" ? lent : [])].map((range) => [...range, 2])].sort(([a], [b]) => a - b);
   let at = 0;
   const offsets = [0, ...glyphs.map((glyph) => (at += glyph.length))];
   let named = 0;
@@ -76,8 +82,8 @@ export function waiting(control, kind, drawn) {
   const next = (step) => (last = last.then(step).catch(() => undefined));
   const give = (boxes) => {
     weight -= 5;
-    const data = face(kind, weight, boxes);
-    return kind === "pptx" ? control.execute("font.add", { data }).then(drawn) : control.request("font.add", { name: `LeafenWaiting-${weight}.ttf`, data });
+    const given = handFont(control, { name: `LeafenWaiting-${weight}.ttf`, data: face(kind, weight, boxes) });
+    return kind === "pptx" ? given.then(drawn) : given;
   };
   return {
     begun: () => void (reading++ === 0 && weight > lightest && next(() => give(false))),

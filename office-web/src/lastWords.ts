@@ -7,11 +7,14 @@
 // its files: the file stayed held by no one, a blank one stayed in its folder.
 // So the worker is asked to send it too, itself (web/public/sw-saves.js). What
 // is asked so is done once, however often the drive hears it.
+import { anotherServerHere } from "@leafen/shared-web/serverHere";
+
 export type LastWords = { url: string; headers: Record<string, string>; body?: string };
 
 export const LAST_WORDS = "leafen-office-last-words";
 
-/** Has the page's worker, where it has one, send a POST the page sends itself as it goes. */
+/** Has the page's worker, where it has one, send a POST the page sends itself as it goes; not where another server is at the address (shared-web serverHere.ts). */
 export function sentByWorkerToo(words: LastWords): void {
+  if (anotherServerHere()) return;
   navigator.serviceWorker?.controller?.postMessage({ type: LAST_WORDS, ...words });
 }

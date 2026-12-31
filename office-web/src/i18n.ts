@@ -7,6 +7,7 @@
 // its line, with `count`.
 import { useEffect, useState } from "react";
 import { lineWords, numberText, valueInLine, type AskedWith, type LineOf } from "@leafen/shared-web/countedWords";
+import { filledLine } from "@leafen/shared-web/koreanParticles";
 import { readWriting } from "@leafen/shared-web/languageWriting";
 import { nameTabAgain } from "@leafen/shared-web/tabName";
 import en from "./locales/en/office.json";
@@ -75,6 +76,5 @@ export const formatNumber = (value: number, options?: Intl.NumberFormatOptions):
 /** A message in the screens' language, its {names} filled in; one kept as a name goes through asName (countedWords.ts). */
 export function t<Line extends MessageKey>(line: Line, ...[values = {}]: AskedWith<keyof typeof en, Line>): string {
   const bundle = currentBundle || "en";
-  return lineWords(current ?? en, en, bundle, line, values.count)
-    .replace(/\{(\w+)\}/g, (whole, name: string) => valueInLine(values, name, bundle) ?? whole);
+  return filledLine(lineWords(current ?? en, en, bundle, line, values.count), (name) => valueInLine(values, name, bundle));
 }

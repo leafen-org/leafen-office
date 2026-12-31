@@ -1,8 +1,8 @@
 diff --git a/crates/doc-binary/src/fmt.rs b/crates/doc-binary/src/fmt.rs
-index 8c5a0db..8aee56c 100644
+index 3a26cfd4..7d6186fb 100644
 --- a/crates/doc-binary/src/fmt.rs
 +++ b/crates/doc-binary/src/fmt.rs
-@@ -156,7 +156,14 @@ fn brc(op: &[u8]) -> Option<Border> {
+@@ -160,7 +160,14 @@ fn brc(op: &[u8]) -> Option<Border> {
      if op.first() != Some(&8) {
          return None;
      }
@@ -19,7 +19,7 @@ index 8c5a0db..8aee56c 100644
          return Some(Border::default());
      }
 diff --git a/crates/doc-binary/src/table.rs b/crates/doc-binary/src/table.rs
-index 086cb96..cbc1700 100644
+index 086cb963..cbc17002 100644
 --- a/crates/doc-binary/src/table.rs
 +++ b/crates/doc-binary/src/table.rs
 @@ -5,7 +5,7 @@ use std::sync::Arc;
@@ -172,10 +172,10 @@ index 086cb96..cbc1700 100644
  /// left, bottom, right, inside-horizontal, inside-vertical, read as paragraph borders are.
  fn table_borders(operand: &[u8]) -> Option<Borders> {
 diff --git a/crates/doc-binary/src/tests.rs b/crates/doc-binary/src/tests.rs
-index 6278e47..346efa0 100644
+index 90eb4c95..25d245b8 100644
 --- a/crates/doc-binary/src/tests.rs
 +++ b/crates/doc-binary/src/tests.rs
-@@ -2632,6 +2632,62 @@ fn second_table_gets_its_own_grid() {
+@@ -2987,6 +2987,62 @@ fn second_table_gets_its_own_grid() {
      assert_eq!(tables[1].props.indent, None, "indent reset");
  }
  

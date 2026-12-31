@@ -7,6 +7,7 @@ const words: Record<string, MessageKey> = {
   protected: "menu.protectedSheet", workbook: "refuses.workbook", array: "refuses.array", arrayInTable: "refuses.arrayInTable", name: "refuses.name",
   nameTaken: "refuses.nameTaken", cutSize: "refuses.cutSize", cutHidden: "refuses.cutHidden", cutInside: "refuses.cutInside", merged: "refuses.merged",
   pushedOff: "refuses.pushedOff", tableShift: "refuses.tableShift", several: "refuses.several", tooLarge: "refuses.tooLarge", longFormula: "refuses.longFormula",
+  sheetBlank: "refuses.sheetBlank", sheetLong: "refuses.sheetLong", sheetSigns: "refuses.sheetSigns", sheetQuotes: "refuses.sheetQuotes", sheetReserved: "refuses.sheetReserved",
 };
 /** That a document's check of the spelling left words out, the package tells too (its spelling.js): the check's own card says it here (SpellingCard.tsx). */
 const saidThere = "unchecked";

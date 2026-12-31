@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CloseIcon } from "@leafen/shared-web/icons";
 import { CopyOpened } from "./CopyOpened";
 import { t, type MessageKey } from "./i18n";
-import type { SaveFailure } from "./saveFailure";
+import { saidOfFailure, type SaveFailure } from "./saveFailure";
 import { outsideAddress } from "./kinds";
 import { FailureButton, useOwnerLetter } from "./OwnerLetter";
 import { holderNote, type Holder } from "./presence";
@@ -54,7 +54,7 @@ function Line({ fileId, failing, free, banner, said = "", onSaidClose, holder, a
   if (failing) {
     return (
       <div className="office-banner" role="alert">
-        {t(failing.why, { name: failing.who ?? "" })}{" "}
+        {saidOfFailure(failing)}{" "}
         <FailureButton failing={failing} className="pill" onLetter={onLetter} />
       </div>
     );

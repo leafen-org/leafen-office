@@ -1,6 +1,6 @@
 // A file's first page as a card shows it: the small picture its editor gave
-// (pictures.ts), or, where there is none yet, its kind's mark — or the page
-// blank, on a home's cards, which name the kind under it.
+// (pictures.ts), or, where there is none yet, its kind's mark, or the page
+// blank where none is asked for: one with nothing on it looks the same.
 import { useRef } from "react";
 import { DRIVE_KIND_LETTERS } from "@leafen/shared-web/driveKinds";
 import { useLatePicture } from "@leafen/shared-web/latePicture";

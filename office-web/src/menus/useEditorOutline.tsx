@@ -23,11 +23,13 @@ import { foldedWidth, OutlinePane, type OutlineHeading } from "../OutlinePane";
 import { engineRuler, sideOf, startCanvas } from "../pagePlace";
 import type { Control } from "./context/place";
 import { useBesidePage } from "./besidePage";
+import { headingWords, type Run } from "./headingWords";
 import { keepPageClear } from "./pageClear";
 import type { Here } from "./types";
 
 type Listed = OutlineHeading & { block: number };
-type Block = { index: number; type: string; style?: string; text?: string; props?: { outlineLevel?: number } };
+type Block = { index: number; type: string; style?: string; text?: string; runs?: Run[]; props?: { outlineLevel?: number } };
+type Paragraph = { paragraph?: { text?: string; runs?: Run[] } };
 type Style = { id: string; name?: string };
 
 /** How long after the last key or press the headings are read again. */
@@ -51,12 +53,14 @@ async function headingsOf(control: Control): Promise<Read> {
   const wanted = levels.flatMap((level, block) => (level <= 9 || (titles.has(blocks.get(block)?.style ?? "") && blocks.get(block)?.props?.outlineLevel !== NO_LEVEL) ? [block] : []));
   // The engine reads the first 2000 blocks whole: a heading past them is read on its own.
   const far = wanted.filter((block) => !blocks.has(block));
-  const read = far.length ? (await together(control, far.map((block): [string, object] => ["document.paragraph", { path: [block] }]))) as { paragraph?: { text?: string } }[] : [];
-  const words = new Map(far.map((block, n) => [block, read[n]?.paragraph?.text ?? ""]));
-  return { levels, headings: wanted.map((block) => ({ block, level: levels[block] <= 9 ? levels[block] - 1 : 0, words: wordsOf(blocks.get(block)?.text ?? words.get(block)) })) };
+  const read = far.length ? (await together(control, far.map((block): [string, object] => ["document.paragraph", { path: [block] }]))) as Paragraph[] : [];
+  const said = new Map(far.map((block, n) => [block, read[n]?.paragraph]));
+  const wordsOf = (block: number) => {
+    const { text, runs } = blocks.get(block) ?? said.get(block) ?? {};
+    return headingWords(text, runs);
+  };
+  return { levels, headings: wanted.map((block) => ({ block, level: levels[block] <= 9 ? levels[block] - 1 : 0, words: wordsOf(block) })) };
 }
-/** A heading's words, without the bookmarks in it, which the engine reads as a letter each: a table of contents puts them in every heading. */
-const wordsOf = (text?: string) => (text ?? "").replace(/\uFFFC/gu, "").replace(/\s+/gu, " ").trim();
 /** Those of the headings with words, which the sidebar lists. */
 const listed = (read: Read): Listed[] => read.headings.filter(({ words }) => words);
 const sameLevels = (one: number[], other: number[]) => one.length === other.length && one.every((level, n) => level === other[n]);
@@ -73,8 +77,8 @@ async function headingsTyped(control: Control, was: Read, last: number | null): 
   const at = chosen?.focus?.story === "body" ? (chosen.focus.path?.[0] ?? null) : null;
   const again = [...new Set([at, last])].filter((block): block is number => block !== null && was.headings.some((heading) => heading.block === block));
   if (!again.length) return { read: was, at };
-  const read = (await together(control, again.map((block): [string, object] => ["document.paragraph", { path: [block] }]))) as { paragraph?: { text?: string } }[];
-  const words = new Map(again.map((block, n) => [block, wordsOf(read[n]?.paragraph?.text)]));
+  const read = (await together(control, again.map((block): [string, object] => ["document.paragraph", { path: [block] }]))) as Paragraph[];
+  const words = new Map(again.map((block, n) => [block, headingWords(read[n]?.paragraph?.text, read[n]?.paragraph?.runs)]));
   return { read: { ...was, headings: was.headings.map((heading) => (words.has(heading.block) ? { ...heading, words: words.get(heading.block)! } : heading)) }, at };
 }
 
@@ -94,7 +98,8 @@ export function useEditorOutline({ control, kind, here, again }: {
   // The headings, read as the file opens and again a while after each key or press, while the sidebar is shown: what is
   // typed in the document's words and a press in them change no paragraph but the one the caret is in, which is read
   // alone, while the paragraphs' levels are as they were; a key with a modifier, a press on a menu or a button, and a
-  // paragraph made or joined have the document read whole.
+  // paragraph made or joined have the document read whole. A letter kept waiting is told of as it is written, and by no
+  // key of its own (the package's keys-held.js).
   useEffect(() => {
     if (!on || !shown || !control) return;
     let timer = 0;
@@ -112,23 +117,27 @@ export function useEditorOutline({ control, kind, here, again }: {
       setHeadings(listed(now));
     };
     const readNowWhole = () => ((whole = true), void read().catch(() => undefined));
+    // The engine answers before it takes the keys that came by then, later the slower it draws: asked twice before, it has
+    // taken them, and the outline doesn't stay at the words before the last letter till another is typed.
+    const readTyped = async () => {
+      for (let left = 2; left && live; left -= 1) await control.execute("document.selection");
+      if (live) await read();
+    };
     const soon = (event: Event) => {
       const typing = event instanceof KeyboardEvent ? !event.metaKey && !event.ctrlKey && !event.altKey
-        : event.target instanceof HTMLCanvasElement && Boolean(event.target.closest(".office-stage"));
+        : event.type === "input" || (event.target instanceof HTMLCanvasElement && Boolean(event.target.closest(".office-stage")));
       if (!typing) whole = true;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void read().catch(() => undefined), settles);
+      timer = window.setTimeout(() => void readTyped().catch(() => undefined), settles);
     };
     readNowWhole();
     readNow = readNowWhole;
-    window.addEventListener("keyup", soon, true);
-    window.addEventListener("pointerup", soon, true);
+    for (const kind of ["keyup", "input", "pointerup"]) window.addEventListener(kind, soon, true);
     return () => {
       live = false;
       readNow = null;
       window.clearTimeout(timer);
-      window.removeEventListener("keyup", soon, true);
-      window.removeEventListener("pointerup", soon, true);
+      for (const kind of ["keyup", "input", "pointerup"]) window.removeEventListener(kind, soon, true);
     };
   }, [on, shown, control]);
   // The heading the caret is under, or the one just gone to till the caret is read there.

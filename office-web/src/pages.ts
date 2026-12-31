@@ -7,6 +7,7 @@ import { randomUUID } from "@leafen/shared-web/browserCrypto";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { pdfOfPictures, type PicturedPage } from "./picturePdf";
 import type { SheetPages } from "./sheetPages";
+import { facesHere, fontsNamed } from "./hangulFaces";
 import { drawnPage, onceRested, type Pictures } from "./pictures";
 import type { HangulFile } from "./read";
 import type { FileResource } from "./filesWire.generated";
@@ -22,15 +23,23 @@ const scales = [2, 1.75, 1.5, 1.25, 1, 0.75];
 const bytesMost = 56 << 20;
 const pagesMost = 5000;
 
-/** A page of a Hangul file drawn at a scale, as a picture of that JPEG quality. */
+/** A page of a Hangul file drawn at a scale, as it is read, as a picture of that JPEG quality; one at a time, `canvas` being all of theirs. */
 async function pageOf(file: HangulFile, at: number, scale: number, quality: number, canvas: HTMLCanvasElement): Promise<PicturedPage> {
   const context = canvas.getContext("2d")!;
-  const page = await drawnPage(file.renderPageSvg(at));
-  canvas.width = Math.round(page.width * scale);
-  canvas.height = Math.round(page.height * scale);
+  try {
+    file.renderPageToCanvas(at, canvas, scale);
+    await facesHere();
+  } catch {
+    const page = await drawnPage(file.renderPageSvg(at), fontsNamed(file));
+    canvas.width = Math.round(page.width * scale);
+    canvas.height = Math.round(page.height * scale);
+    context.drawImage(page, 0, 0, canvas.width, canvas.height);
+  }
+  // Under it: a page's edge falls within a pixel, which would be dark.
+  context.resetTransform();
+  context.globalCompositeOperation = "destination-over";
   context.fillStyle = "white"; // check-colors: data — the file's own page
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(page, 0, 0, canvas.width, canvas.height);
   const jpeg = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
   if (!jpeg) throw new Error("the page couldn't be drawn");
   return { jpeg: new Uint8Array(await jpeg.arrayBuffer()), width: canvas.width, height: canvas.height };
@@ -45,8 +54,9 @@ export async function pagesOfHangul(file: HangulFile): Promise<Paged> {
   const ways = [...scales.map((scale) => ({ scale, quality: 0.82 })), { scale: scales.at(-1)!, quality: 0.6 }];
   let way = ways.at(-1)!;
   for (const one of ways) {
-    const drawn = await Promise.all(sampled.map((at) => pageOf(file, at, one.scale, one.quality, canvas).then((page) => page.jpeg.length, () => 0)));
-    const each = drawn.reduce((sum, bytes) => sum + bytes, 0) / Math.max(1, drawn.length);
+    let drawn = 0;
+    for (const at of sampled) drawn += await pageOf(file, at, one.scale, one.quality, canvas).then((page) => page.jpeg.length, () => 0);
+    const each = drawn / Math.max(1, sampled.length);
     if (each * total * 1.1 <= bytesMost) {
       way = one;
       break;

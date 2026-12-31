@@ -1,8 +1,8 @@
 diff --git a/crates/docx/src/read/story.rs b/crates/docx/src/read/story.rs
-index 8d97db6..6c2656d 100644
+index 77046a7c..bcf80de9 100644
 --- a/crates/docx/src/read/story.rs
 +++ b/crates/docx/src/read/story.rs
-@@ -165,8 +165,9 @@ fn clean_text(s: &str) -> String {
+@@ -166,8 +166,9 @@ fn clean_text(s: &str) -> String {
  
  fn children_of_choice(ac: &El) -> Option<&El> {
      // Prefer a Choice whose requirements we understand; else the Fallback; else any Choice.
@@ -15,10 +15,10 @@ index 8d97db6..6c2656d 100644
      ac.children("mc:Choice").find(|c| ok(c)).or_else(|| ac.child("mc:Fallback")).or_else(|| ac.child("mc:Choice"))
  }
 diff --git a/crates/docx/tests/it/fixtures.rs b/crates/docx/tests/it/fixtures.rs
-index 2759d3b..5cd7cd4 100644
+index 5b49705a..7f7d77b6 100644
 --- a/crates/docx/tests/it/fixtures.rs
 +++ b/crates/docx/tests/it/fixtures.rs
-@@ -1292,6 +1292,17 @@ fn table_contextual_spacing_compatibility_flag_is_read() {
+@@ -1328,6 +1328,17 @@ fn table_contextual_spacing_compatibility_flag_is_read() {
      }
  }
  

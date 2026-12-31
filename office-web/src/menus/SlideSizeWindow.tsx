@@ -2,9 +2,9 @@
 // screen has (lengths.ts) or another chosen beside it. What is on the slides is made to fit the new size.
 import { useEffect, useState, type FormEvent } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon } from "@leafen/shared-web/icons";
 import { NumberBox } from "@leafen/shared-web/numberBox";
 import { spokenBundle, t, type MessageKey } from "../i18n";
+import { ListPick } from "../ListPick";
 import { lengthOf, ownLength, pointsIn, type Length } from "./lengths";
 import "./deck-windows.css";
 
@@ -59,25 +59,19 @@ export function SlideSizeWindow({ engine, ran, onRefused, onClose }: { engine: E
       <form className="dialog ask slide-size" role="dialog" aria-modal="true" aria-labelledby="slide-size-title" onSubmit={press}
         onKeyDown={(event) => fieldEscape(event) && (event.stopPropagation(), onClose())}>
         <h2 id="slide-size-title">{t("menu.pageSetup")}</h2>
-        <span className="select">
-          <select autoFocus aria-label={t("size.size")} value={shape} onChange={(event) => setShape(event.target.value)}>
-            {shapes.map(([name, label]) => <option key={name} value={name}>{t(label)}</option>)}
-            <option value="own">{t("size.own")}</option>
-          </select>
-          <CaretDownIcon size={16} />
-        </span>
+        <ListPick className="select" autoFocus aria-label={t("size.size")} value={shape} onChange={(event) => setShape(event.target.value)}>
+          {shapes.map(([name, label]) => <option key={name} value={name}>{t(label)}</option>)}
+          <option value="own">{t("size.own")}</option>
+        </ListPick>
         <div className="slide-sides">
           {shape === "own" && (
             <>
               {side(0, "size.width")}
               <span className="slide-by">×</span>
               {side(1, "size.height")}
-              <span className="select">
-                <select aria-label={t("size.unit")} value={unit} onChange={(event) => setUnit(event.target.value as Length)}>
-                  {units.map(([name, label]) => <option key={name} value={name}>{t(label)}</option>)}
-                </select>
-                <CaretDownIcon size={16} />
-              </span>
+              <ListPick className="select" aria-label={t("size.unit")} value={unit} onChange={(event) => setUnit(event.target.value as Length)}>
+                {units.map(([name, label]) => <option key={name} value={name}>{t(label)}</option>)}
+              </ListPick>
             </>
           )}
         </div>

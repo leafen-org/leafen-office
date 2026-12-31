@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isFileLocked } from "@leafen/shared-web/approvalStanding";
 import { LockIcon } from "@leafen/shared-web/icons";
-import { sidesOf } from "@leafen/shared-web/readingSides";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import type { FateFacts } from "./fileFate";
 import type { FileChange } from "./filesWire.generated";
@@ -20,6 +19,7 @@ import { t, type MessageKey } from "./i18n";
 import { saidOf } from "./refusals";
 import { answerOf, onPhone, type DriveFacts } from "./wopi";
 import { toastFor } from "./motion";
+import { underHead } from "./underHead";
 import "./file-lock.css";
 
 const letGoOf = async (fileId: string) => void (await answerOf(await fetchSignedIn(`/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=id`, {
@@ -112,7 +112,7 @@ function Lock({ approving, at, onAsk }: { approving: boolean; at: "head" | "tool
   // Beside its button's start, kept in the window.
   const open = () => {
     const box = button.current!.getBoundingClientRect();
-    setPlace(place ? null : { start: Math.max(8, Math.min(sidesOf(box).start, window.innerWidth - 254)), top: box.bottom });
+    setPlace(place ? null : { start: underHead(box, 246), top: box.bottom });
   };
   return (
     <>

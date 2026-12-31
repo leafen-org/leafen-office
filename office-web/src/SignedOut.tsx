@@ -18,7 +18,7 @@ import type { Saves } from "./saves";
 export const signInAgain = (saves: () => Saves, out: (now: boolean) => void) => (now: boolean) => {
   if (now && saves().now() === "saved") return leaveForSignIn();
   out(now);
-  if (!now) void saves().settle();
+  if (!now) saves().soon();
 };
 
 export function SignedOut({ email, now, unsent, held = false }: {

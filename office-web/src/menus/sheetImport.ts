@@ -25,6 +25,26 @@ type Named = Pick<DriveFile, "name" | "mimeType">;
 const textual = (file: Named) => texts.includes(file.mimeType) || /\.(csv|tsv|tab|txt)$/iu.test(file.name);
 /** A file's name without its ending, which a sheet of its rows is named. */
 const stemOf = (name: string) => name.replace(/\.[^.]+$/u, "");
+/** How long a sheet's name may be, as Excel counts it. */
+const longestName = 31;
+/**
+ * A name a sheet may have by Excel's rules, none of those `taken`: `name` as far as it goes, "_" for a letter no sheet's
+ * name has and after "History", which Excel keeps for a sheet of its own.
+ */
+export function sheetNameOf(name: string, taken: string[] = []): string {
+  const had = new Set(taken.map((one) => one.toLowerCase()));
+  const cut = (most: number) => {
+    let kept = "";
+    for (const letter of name.replace(/[\p{Cc}:\\/?*[\]]/gu, "_").replace(/^[\s']+/u, "")) {
+      if (kept.length + letter.length > most) break;
+      kept += letter;
+    }
+    return kept.replace(/[\s']+$/u, "").replace(/^history$/iu, "$&_") || "Sheet";
+  };
+  let named = cut(longestName);
+  for (let n = 2; had.has(named.toLowerCase()); n += 1) named = `${cut(longestName - ` (${n})`.length)} (${n})`;
+  return named;
+}
 
 /** The rows of a CSV, as RFC 4180 writes them: quoted fields may hold the separator, quotes doubled and line ends. */
 export function rowsOf(text: string, separator: string): string[][] {
@@ -77,13 +97,11 @@ async function putRows(doing: Doing, rows: string[][], where: string, name: stri
   const used = usedRange ?? "A1";
   let sheet = shown, start = "A1";
   // The sheet the rows go in is named: a new one refused leaves the one shown as it is.
-  const calls: Call[] = [];
+  const calls: Call[] = [], after: Call[] = [];
+  const names = at.sheets?.map((sheet) => sheet.name) ?? [];
   if (where === "newSheet") {
-    const taken = new Set(at.sheets?.map((sheet) => sheet.name));
-    let named = name;
-    for (let n = 2; taken.has(named); n += 1) named = `${name} (${n})`;
-    sheet = named;
-    calls.push(["home.insertSheet", { name: named, before: at.sheets?.length ?? 0 }]);
+    sheet = sheetNameOf(name, names);
+    calls.push(["home.insertSheet", { name: sheet, before: names.length }]);
   } else if (where === "replaceSheet") calls.push(["edit.clearContents", { range: used }]);
   else if (where === "append") start = cellOf(Number(/\d+$/u.exec(used)?.[0] ?? 0) + 1, 1);
   else if (where === "atCell") start = at.activeCell ?? "A1";
@@ -94,17 +112,22 @@ async function putRows(doing: Doing, rows: string[][], where: string, name: stri
   }
   const values = rows.map((row) => [...row, ...Array<string>(wide - row.length).fill("")]);
   const read = parse ? await wordsRead({ execute: doing.run }) : {};
-  const answers = await together({ execute: doing.run }, [...calls, ["range.setValues", { sheet, range: start, values, parse, ...read }]]);
+  if (where === "onlySheet" && name && names.length === 1) after.push(["sheet.rename", { sheet, name: sheetNameOf(name) }]);
+  const answers = await together({ execute: doing.run }, [...calls, ["range.setValues", { sheet, range: start, values, parse, ...read }], ...after]);
   // The rows refused (and said so), the sheet they were to replace has what it had again.
   if (where === "replaceSheet" && answers.at(-1) === undefined && answers[0] !== undefined) await doing.run("edit.undo");
 }
 
-/** The rows of a file of them, by its bytes, read and split as the window's first choices do, in the sheet shown; one with something in it already stays as it is. */
-export async function putInRows(doing: Doing, bytes: Uint8Array): Promise<void> {
+/**
+ * The rows of a file of them, by its bytes, read and split as the window's first choices do, in a new spreadsheet's one
+ * sheet, which is named after the file; one with something in it already stays as it is. Answers whether they were put in.
+ */
+export async function putInRows(doing: Doing, bytes: Uint8Array, name: string): Promise<boolean> {
   const at = ((await doing.run("document.inspect")) ?? {}) as Inspected;
-  if ((at.sheets?.[at.activeSheet ?? 0]?.usedRange ?? "A1") !== "A1" || ((await doing.run("cell.get", { cell: "A1" })) as { input?: string } | undefined)?.input) return;
+  if ((at.sheets?.[at.activeSheet ?? 0]?.usedRange ?? "A1") !== "A1" || ((await doing.run("cell.get", { cell: "A1" })) as { input?: string } | undefined)?.input) return false;
   const { text } = readShownText(bytes);
-  return putRows(doing, rowsOf(text, detected(text)), "replaceSheet", "", true);
+  await putRows(doing, rowsOf(text, detected(text)), "onlySheet", stemOf(name), true);
+  return true;
 }
 
 /** A new spreadsheet of the workbook picked, in the folder new files go to, opened beside: a copy of the drive's, or the computer's put in the drive. */

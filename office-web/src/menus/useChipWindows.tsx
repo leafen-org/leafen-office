@@ -7,8 +7,7 @@
 // be filled, pressed, opens the box to fill it. Each takes the keys as it
 // opens, and they go back to the document as it closes (keysBack.ts).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ScreenFault } from "@leafen/shared-web/reportIssue";
-import type { Kind } from "../engine";
+import type { EngineControl, Kind } from "../engine";
 import { AccessPanel } from "../AccessPanel";
 import { presentationHere } from "../audience";
 import { AudienceShow } from "../AudienceShow";
@@ -26,6 +25,8 @@ import { MotionPanel } from "../MotionPanel";
 import { NamesPanel } from "../NamesPanel";
 import { ChartEditor } from "../ChartEditor";
 import { keysToPanel } from "../PanelParts";
+import type { ChartPart } from "./chartPressed/part";
+import { useChartPressed } from "./chartPressed/useChartPressed";
 import { PrebuiltTables } from "../PrebuiltTables";
 import { RulesPanel } from "../RulesPanel";
 import { SheetThemes } from "../SheetThemes";
@@ -34,6 +35,7 @@ import { SlideThemes } from "../SlideThemes";
 import { SlidesPreview } from "../SlidesPreview";
 import { SolverPanel } from "../SolverPanel";
 import { DeckFooterWindow } from "./DeckFooterWindow";
+import { SlideNumbersWindow } from "./SlideNumbersWindow";
 import { FontWindow } from "./FontWindow";
 import { GuidesWindow } from "./GuidesWindow";
 import { PageSetupWindow } from "./PageSetupWindow";
@@ -64,17 +66,19 @@ import { lookOf, tellColumn, tellPerson } from "./smartChips";
 import type { Ask, ChipWindows, DriveFile, Here } from "./types";
 import "./chips.css";
 
-type Control = Engine & ShowControl;
+type Control = Engine & ShowControl & Pick<EngineControl, "under">;
 type Panel = "variables" | "contents" | "extract" | "questions" | "templates" | "columnStats" | "cleanup" | "themeColours" | "linkedObjects" | "prebuilt" | "chart" | "themes" | "rules" | "checks" | "names" | "functions" | "solver" | "motion" | "transition" | "animation" | "accessibility" | "comments";
 /** A presentation's Motion side sheet, by what it is opened at. */
 const motions: Panel[] = ["motion", "transition", "animation"];
 
-export function useChipWindows({ control, reads, kind, here, ask, again, bytes, onPanel }: {
+export function useChipWindows({ control, reads, kind, here, ask, again, bytes, made, onPanel }: {
   control: Control | null;
   /** The file is put in a mode it is only read in (editorModes.tsx). */
   reads: boolean;
   /** The file as last saved: what a document is previewed from (EditorReview.tsx). */
   bytes: () => Uint8Array | null;
+  /** Another file the engine makes of it (useMenus.tsx). */
+  made: (path: string, command: string, params?: object) => Promise<Uint8Array>;
   kind: Kind | null;
   here: Here;
   ask: (window: Ask) => void;
@@ -93,7 +97,7 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
   const hereNow = useRef(here);
   hereNow.current = here;
   const sheetNow = here.view.sheet;
-  const [windowed, setWindowed] = useState<"guides" | "review" | "spelling" | "pageSetup" | "orientation" | "slideSize" | "footer" | "slides" | "font" | null>(null);
+  const [windowed, setWindowed] = useState<"guides" | "review" | "spelling" | "pageSetup" | "orientation" | "slideSize" | "footer" | "numbers" | "slides" | "font" | null>(null);
   // A window asked for, how many times: the spelling's goes on when it is while open.
   const [asked, setAsked] = useState(0);
   // What stands beside a document and changes it goes as it is to be read, and doesn't come back by itself.
@@ -180,16 +184,17 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
     if (control && kind === "xlsx" && startWith() === "table") void control.execute("insert.table", {}).catch(() => undefined).then(again);
   }, [control, kind, again]);
 
-  // A chart pressed twice: its editor.
-  useEffect(() => {
-    if (!control || kind !== "xlsx") return;
-    const twice = (event: MouseEvent) => {
-      if (!(event.target instanceof HTMLCanvasElement) || event.button !== 0) return;
-      void (control.uiInspect?.() ?? Promise.resolve(null)).then((seen) => typeof (seen as { selectedChart?: unknown } | null)?.selectedChart === "number" && (onPanel?.(), setPanel("chart")), () => undefined);
-    };
-    document.addEventListener("dblclick", twice, true);
-    return () => document.removeEventListener("dblclick", twice, true);
-  }, [control, kind, onPanel]);
+  // A chart pressed twice: its editor, at what was pressed.
+  const [charted, setCharted] = useState<{ part: ChartPart | null; n: number }>({ part: null, n: 0 });
+  /** The chart editor opened at a part, or as it is first; open already, it stays as it is where no part is known. */
+  const chartAt = useCallback((part: ChartPart | null) => {
+    if (part || panelNow.current !== "chart") setCharted(({ n }) => ({ part, n: n + 1 }));
+  }, []);
+  useChartPressed(kind === "xlsx" ? control as EngineControl | null : null, (part) => {
+    onPanel?.();
+    chartAt(part);
+    setPanel("chart");
+  });
 
   // A person's or a file's chip waiting to be filled, pressed: the box to fill it, the chip put in its place.
   useEffect(() => {
@@ -236,6 +241,7 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
     panel: (which, how) => {
       onPanel?.();
       if (panelNow.current !== which) overMotion.current = which === "themes" && panelNow.current !== null && motions.includes(panelNow.current);
+      if (which === "chart") chartAt(null);
       setPanel(which);
       setBegun((was) => ({ begin: how?.begin, n: was.n + (how?.begin ? 1 : 0) }));
       setPanelSheet(hereNow.current.view.sheet);
@@ -247,7 +253,7 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
     preview: (make, give) => setPreviewing({ make, give }),
     engine,
     person: personOf,
-  } : null), [control, engine, kind, again, onPanel]);
+  } : null), [control, engine, kind, again, onPanel, chartAt]);
   // The keys go back to the document as each closes (keysBack.ts).
   const close = (what: () => void) => () => what();
   const over = control && (
@@ -267,11 +273,15 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
       {windowed === "slides" && kind === "pptx" && <ImportSlides engine={engine} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))} />}
       {windowed === "slideSize" && kind === "pptx" && <SlideSizeWindow engine={engine} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))} />}
       {windowed === "footer" && kind === "pptx" && (
-        <DeckFooterWindow engine={engine} bytes={bytes} ran={again} onRefused={refused} tell={(words) => setTold({ words: t(words) })} onClose={close(() => setWindowed(null))} />
+        <DeckFooterWindow engine={engine} bytes={bytes} ran={again} onRefused={refused} tell={(words) => setTold({ words })} onClose={close(() => setWindowed(null))} />
+      )}
+      {windowed === "numbers" && kind === "pptx" && (
+        <SlideNumbersWindow engine={engine} one={one} ran={again} onRefused={refused} tell={(words) => setTold({ words })} onClose={close(() => setWindowed(null))} />
       )}
       {windowed === "spelling" && kind === "docx" && <SpellingCard engine={engine} asked={asked} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))} />}
       {(windowed === "pageSetup" || windowed === "orientation") && kind === "docx" && (
-        <PageSetupWindow turning={windowed === "orientation"} engine={engine} one={one} still={control?.still} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))} />
+        <PageSetupWindow turning={windowed === "orientation"} engine={engine} one={one} still={control?.still} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))}
+          written={() => made("leafen-pages.docx", "file.save", { copy: true })} />
       )}
       {windowed === "font" && kind === "docx" && <FontWindow engine={engine} one={one} ran={again} onRefused={refused} onClose={close(() => setWindowed(null))} />}
       {windowed === "review" && kind === "docx" && control && <EditorReview control={control} run={engine} seen={here} ran={again} bytes={bytes} onAsIf={setAsIf} onClose={close(() => setWindowed(null))} />}
@@ -297,10 +307,10 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
     : panel === "columnStats" && kind === "xlsx" ? <ColumnStats engine={engine} column={rangeOf(here.view.selection).from[0]} seen={here} onClose={close(() => setPanel(null))} />
     : panel === "cleanup" && kind === "xlsx" ? <CleanupPanel engine={engine} seen={here} ran={again} onRefused={refused} onStats={() => setPanel("columnStats")} onClose={close(() => setPanel(null))} />
     : panel === "prebuilt" && kind === "xlsx" ? <PrebuiltTables one={one} ran={again} onRefused={refused} onClose={close(() => setPanel(null))} />
-    : panel === "chart" && kind === "xlsx" ? <ChartEditor control={control} engine={engine} one={one} seen={here} ran={again} onClose={close(() => setPanel(null))} />
+    : panel === "chart" && kind === "xlsx" ? <ChartEditor control={control} engine={engine} one={one} seen={here} pressed={charted} ran={again} onClose={close(() => setPanel(null))} />
     : panel === "themes" && kind === "xlsx" ? <SheetThemes engine={engine} seen={here} ran={again} onClose={close(() => setPanel(null))} />
     : panel === "rules" && kind === "xlsx" ? <RulesPanel engine={engine} seen={here} ran={again} onClose={close(() => setPanel(null))} />
-    : panel === "checks" && kind === "xlsx" ? <ValidationPanel key={begun.n} control={control} engine={engine} seen={here} begin={begun.begin === "list"} ran={again} onClose={close(() => setPanel(null))} />
+    : panel === "checks" && kind === "xlsx" ? <ValidationPanel key={begun.n} control={control} engine={engine} one={one} seen={here} begin={begun.begin === "list"} ran={again} onClose={close(() => setPanel(null))} />
     : (panel === "names" || panel === "functions") && kind === "xlsx"
       ? <NamesPanel key={`${panel}${begun.n}`} control={control} engine={engine} functions={panel === "functions"} seen={here} begin={begun.begin === "new"} ran={again} onClose={close(() => setPanel(null))} />
     : panel === "solver" && kind === "xlsx" ? <SolverPanel engine={engine} one={one} ran={again} onClose={close(() => setPanel(null))} />
@@ -317,7 +327,5 @@ export function useChipWindows({ control, reads, kind, here, ask, again, bytes, 
     : panel === "accessibility" && kind ? <AccessPanel kind={kind} engine={engine} ran={again} onClose={close(() => setPanel(null))} />
     : panel === "questions" && kind === "pptx" && presentationHere() ? <QuestionsHistory fileId={presentationHere()!} onClose={close(() => setPanel(null))} />
     : null;
-  // A side sheet that couldn't be drawn says so in its place: the file beside it stays open, and saves.
-  const kept = shown && <ScreenFault key={panel} part="Office">{shown}</ScreenFault>;
-  return { chips, over, panel: kept, asIf: windowed === "review" ? asIf : null };
+  return { chips, over, panel: shown, asIf: windowed === "review" ? asIf : null };
 }

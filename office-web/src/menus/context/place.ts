@@ -3,11 +3,12 @@
 // or the slide under the pointer is chosen first. Each engine draws a menu of its own on a right press;
 // none shows here (ContextMenu.tsx keeps the press from the word processor and the presentations, and the
 // spreadsheet's closes before it has come up).
-import type { Kind } from "../../engine";
+import type { Kind, Pastes } from "../../engine";
 import { cellsBetween, type Chosen } from "../../chosenCells";
 import { contentsHere } from "../contents/contents";
-import { onMac } from "../keys";
 import { chooseObjectAt, listed, objectChosenIn, type Listed, type SheetObject } from "../sheetObjects";
+import { spelledWord, type SpelledWord } from "../spelledWord";
+import type { Issue } from "../spelling";
 import { linkAt, objectChosen, type Paragraph, type WordObject } from "../wordObjectChosen";
 import { pressHeld, sooner } from "./pressHeld";
 
@@ -15,9 +16,11 @@ export type Control = {
   execute: (command: string, params?: object) => Promise<unknown>;
   uiInspect: () => Promise<unknown>;
   request: (method: string, params?: object) => Promise<unknown>;
+  /** What is given to the engine in its order (engine.ts Pastes). */
+  pastes?: Pick<Pastes, "settled" | "tell" | "wait">;
 };
 /** A press on an engine's canvas, in the page's points. */
-export type Press = { canvas: HTMLCanvasElement; x: number; y: number; pointer: number; time: number };
+export type Press = { canvas: HTMLCanvasElement; x: number; y: number; pointer: number };
 
 /** A link in a document: where it leads, and the words it is on. */
 export type Linked = { address: string; words?: { anchor: object; focus: object } };
@@ -25,7 +28,8 @@ export type Place =
   /** The cells chosen, by number from 1; `whole` where rows or columns are chosen from end to end. */
   | { in: "cells"; rows: [number, number]; columns: [number, number]; whole: "rows" | "columns" | "sheet" | null; linked: Linked | null }
   | { in: "tab"; sheet: number; name: string; shown: number[]; at: Press }
-  | { in: "words"; chosen: boolean; link: Linked | null; suggestions: string[]; table: { rows: number; columns: number } | null; unlisted: boolean;
+  /** `spelled` is the word the suggestions are of. */
+  | { in: "words"; chosen: boolean; link: Linked | null; suggestions: string[]; spelled: SpelledWord | null; table: { rows: number; columns: number } | null; unlisted: boolean;
     /** The caret is in the document's table of contents. */
     contents: boolean }
   /** A picture, a chart or a shape in a document, and the link it is in. */
@@ -33,6 +37,8 @@ export type Place =
   /** A chart, a picture or a shape on a sheet. */
   | { in: "onSheet"; object: SheetObject }
   | { in: "slide"; slide: number; hidden: boolean }
+  /** Pressed on a slide, and not known yet what is there. */
+  | { in: "onSlide" }
   | { in: "strip"; slide: number; hidden: boolean }
   /** `what` the one object chosen is, where it is no shape, and the address a text's caret is in. */
   | { in: "shape"; writing: boolean; chosen: boolean; several: boolean; group: boolean; what: What; link: string | null };
@@ -41,17 +47,23 @@ const frames = async (n: number) => {
   for (let left = n; left > 0; left--) await new Promise((next) => requestAnimationFrame(next));
 };
 
-/** Presses a key for the person on what an engine reads keys from: its own hidden field, else its canvas. */
-function keyFor(canvas: HTMLCanvasElement, key: KeyboardEventInit) {
+/** Presses a key for the person on what an engine reads keys from: its own hidden field, else its canvas; before what waits for it. */
+function keyFor({ pastes }: Control, canvas: HTMLCanvasElement, key: KeyboardEventInit) {
   const reads = canvas.parentElement?.querySelector<HTMLInputElement>(":scope > input") ?? canvas;
-  for (const type of ["keydown", "keyup"]) reads.dispatchEvent(new KeyboardEvent(type, { ...key, bubbles: true, cancelable: true }));
+  for (const type of ["keydown", "keyup"]) {
+    const event = new KeyboardEvent(type, { ...key, bubbles: true, cancelable: true });
+    if (pastes) pastes.tell(reads, event);
+    else reads.dispatchEvent(event);
+  }
 }
 
+/** The longest the end of a press is waited for, to come to the engine (ms). */
+const givenIn = 10_000;
 /**
  * The left button pressed and let go for the person. Not a click unless asked for: moved a little and back
  * first, so it opens no link and ticks no box, and what is under it is only chosen.
  */
-async function pressLeft({ canvas, x, y, pointer }: Press, click = false, twice = false) {
+async function pressLeft({ canvas, x, y, pointer }: Press, click = false) {
   const send = (type: string, at: number, button: number, buttons: number) =>
     canvas.dispatchEvent(new PointerEvent(type, { pointerId: pointer, pointerType: "mouse", isPrimary: true, clientX: at, clientY: y, button, buttons, bubbles: true, cancelable: true }));
   // The person's own pointer, elsewhere by now or moving, would make a drag of it.
@@ -67,30 +79,14 @@ async function pressLeft({ canvas, x, y, pointer }: Press, click = false, twice 
         await frames(1);
       }
     }
+    // Its end the engine's package may keep from the engine till that has answered what is asked of a press: what is chosen is of the place before till then.
+    const given = new Promise((done) => (canvas.addEventListener("pointerup", done, { once: true }), window.setTimeout(done, givenIn)));
     send("pointerup", x, 0, 0);
-    // A second one goes with it, before the engine draws again: it tells by its own clock whether the two belong together,
-    // and on a slow computer a drawing between them took longer than it gives them.
-    if (twice) for (const [type, held] of [["pointerdown", 1], ["pointerup", 0]] as const) send(type, x, 0, held);
+    await given;
     await frames(1);
   } finally {
     window.removeEventListener("pointermove", theirs, true);
   }
-}
-
-/** How long after one press another at the same place is counted with it, by the engines. */
-const countedFor = 350;
-
-/**
- * Presses a tab twice in a row for the person, once the menu it was picked in has gone, the keys are the
- * engine's again, and the press that opened the menu is no longer counted with them.
- */
-export async function pressTwice(press: Press) {
-  await frames(2);
-  await new Promise((next) => setTimeout(next, countedFor - (performance.now() - press.time)));
-  await pressLeft(press, true, true);
-  // All of the name is chosen, to be written over.
-  await frames(2);
-  keyFor(press.canvas, { key: "a", code: "KeyA", keyCode: 65, metaKey: onMac, ctrlKey: !onMac });
 }
 
 type Rect = [left: number, top: number, width: number, height: number];
@@ -122,6 +118,7 @@ function cellsOf(selection: string): Pick<Extract<Place, { in: "cells" }>, "rows
   return { rows, columns, whole: everyRow && everyColumn ? "sheet" : everyRow ? "columns" : everyColumn ? "rows" : null };
 }
 
+type SheetSeen = { window: [number, number]; grid: Rect | null; editor: unknown; dialog: unknown; selectedObject: SheetObject | null };
 type Sheets = { selection: string; activeSheet: number; sheets: { name: string; visibility?: string }[] };
 /** Where the tabs start, how wide each is at least, and how high their row is: the spreadsheet's own measures. */
 const tabs = { from: 88, least: 72, around: 32, high: 32 };
@@ -137,12 +134,19 @@ function onTabs(x: number, sheets: Sheets["sheets"]): boolean {
 
 /** In a workbook the engine took the press itself: it chose what is under it, and its own menu is put away. */
 async function inSheets(control: Control, press: Press): Promise<Place | null> {
-  type Seen = { window: [number, number]; grid: Rect | null; editor: unknown; dialog: unknown; selectedObject: SheetObject | null };
-  const seen = (await control.uiInspect()) as Seen;
-  // A cell being typed in keeps what is typed: Escape would take it back.
-  if (seen.editor || seen.dialog || !seen.grid) return null;
-  keyFor(press.canvas, { key: "Escape", code: "Escape", keyCode: 27 });
-  await frames(1);
+  // One made with Control held is handed on, and waits there where something is being written (the package's pressed-while-writing.js).
+  await control.pastes?.settled();
+  const putAway = async () => {
+    const seen = (await control.uiInspect()) as SheetSeen;
+    // A cell typed in by now keeps what is typed: Escape would take it back.
+    if (seen.editor || seen.dialog || !seen.grid) return null;
+    keyFor(control, press.canvas, { key: "Escape", code: "Escape", keyCode: 27 });
+    await frames(1);
+    return { ...seen, grid: seen.grid };
+  };
+  // So does one typed in till that is done, the menu shut again at once: it waits.
+  const putting = putAway(), seen = await (control.pastes?.wait(putting) ?? putting);
+  if (!seen) return null;
   const { x, y } = inEngine(press, seen.window);
   const [{ selection, activeSheet, sheets }, { hyperlink }, objects] = (await Promise.all([control.execute("document.inspect"), control.execute("cell.get"), listed(control)])) as
     [Sheets, { hyperlink?: { target?: string } | string | null }, Listed[]];
@@ -158,9 +162,26 @@ async function inSheets(control: Control, press: Press): Promise<Place | null> {
   return { in: "cells", ...cellsOf(selection), linked: address ? { address } : null };
 }
 
+/** What is most likely there in a workbook, by what its engine told last: a cell, or the sheet's tab. What was being written then is entered by now, or the press didn't come here. */
+export function likelyInSheets(press: Press, { window, document }: { window?: unknown; document?: unknown }): Place | null {
+  const { window: whole, grid, dialog } = window as SheetSeen, { sheets, activeSheet } = (document ?? {}) as Partial<Sheets>;
+  if (dialog || !grid) return null;
+  const { x, y } = inEngine(press, whole), foot = grid[1] + grid[3];
+  if (y > foot) return sheets && y <= foot + tabs.high && onTabs(x, sheets) ? { in: "tab", sheet: activeSheet ?? 0, name: "", at: press, shown: [] } : null;
+  const [row, column] = [x < grid[0], y < grid[1]];
+  return { in: "cells", rows: [1, column ? 1048576 : 1], columns: [1, row ? 16384 : 1], whole: row && column ? "sheet" : row ? "rows" : column ? "columns" : null, linked: null };
+}
+
+type WordsSeen = { window: [number, number]; canvasRect: Rect | null; pages: Rect[]; pageIndexes: number[]; dialogRect?: unknown };
+/** What is most likely there in a document: its words, nothing chosen in them, where a page was last told to be. */
+export function likelyInWords(press: Press, { window }: { window?: unknown }): Place | null {
+  const { window: whole, canvasRect, pages, dialogRect } = window as WordsSeen, { x, y } = inEngine(press, whole);
+  if (dialogRect || (canvasRect && !holds(canvasRect, x, y)) || !pages?.some((page) => holds(page, x, y))) return null;
+  return { in: "words", chosen: false, link: null, suggestions: [], spelled: null, table: null, unlisted: false, contents: false };
+}
+
 async function inWords(control: Control, press: Press): Promise<Place | "engine" | null> {
-  type Seen = { window: [number, number]; canvasRect: Rect | null; pages: Rect[]; pageIndexes: number[] };
-  const [seen, was] = (await Promise.all([control.uiInspect(), control.execute("document.selection")])) as [Seen, Chosen];
+  const [seen, was] = (await Promise.all([control.uiInspect(), control.execute("document.selection")])) as [WordsSeen, Chosen];
   const { x, y } = inEngine(press, seen.window);
   const on = seen.pages.findIndex((page) => holds(page, x, y));
   if (seen.canvasRect && !holds(seen.canvasRect, x, y)) return "engine";
@@ -203,7 +224,9 @@ export function offered({ suggestions = [], text = "" }: { suggestions?: string[
 
 /** What is chosen in a document now. */
 export async function wordsNow(control: Control): Promise<Place> {
-  const [now, found] = (await Promise.all([control.execute("document.selection"), control.execute("review.suggestions").catch(() => null)])) as [Chosen, { suggestions?: string[]; text?: string } | null];
+  // Asked together: each asked after another is one more picture waited for.
+  const [now, found, inContents] = (await Promise.all([control.execute("document.selection"), control.execute("review.suggestions").catch(() => null), contentsHere(control).catch(() => null)])) as
+    [Chosen, Issue | null, unknown];
   const object = await objectChosen(control, now);
   if (object) return { in: "object", kind: object.kind, link: object.link };
   const { path, story } = now.focus;
@@ -211,10 +234,11 @@ export async function wordsNow(control: Control): Promise<Place> {
   const cells = cellsBetween(now);
   return {
     in: "words", chosen: sooner(now.anchor, now.focus) !== 0, suggestions: offered(found ?? {}),
+    spelled: found?.start ? await spelledWord((command, params) => control.execute(command, params), found, now) : null,
     link: linkAt(paragraph, now.focus, true),
     table: cells && { rows: cells.rows[1] - cells.rows[0] + 1, columns: cells.columns[1] - cells.columns[0] + 1 },
     unlisted: !cells && path.length === 1 && (await leftOut(control, paragraph?.props)),
-    contents: !cells && (await contentsHere(control).catch(() => null)) !== null,
+    contents: !cells && inContents !== null,
   };
 }
 
@@ -231,9 +255,18 @@ function besideLast(x: number, end: number): number {
   return spots[turns++ % spots.length] ?? x;
 }
 
+type SlideSeen = { window: [number, number]; canvasRect: Rect | null; slideRect: Rect | null; canvasScale: number; showing?: unknown; dialog?: unknown };
+/** What is there in a presentation: a slide of the list, or the one shown, of which it isn't known what was pressed. */
+export function likelyInSlides(press: Press, { window }: { window?: unknown }): Place | null {
+  const { window: whole, canvasRect, slideRect, showing, dialog } = window as SlideSeen, { x, y } = inEngine(press, whole);
+  if (showing || dialog || !canvasRect || !slideRect) return null;
+  return x < canvasRect[0] ? { in: "strip", slide: 0, hidden: false } : holds(canvasRect, x, y) ? { in: "onSlide" } : null;
+}
+
 async function inSlides(control: Control, press: Press): Promise<Place | "engine" | null> {
-  type Seen = { window: [number, number]; canvasRect: Rect | null; slideRect: Rect | null; canvasScale: number };
-  const seen = (await control.uiInspect()) as Seen;
+  const seen = (await control.uiInspect()) as SlideSeen;
+  // A show that has only just begun is known to the engine alone.
+  if (seen.showing) return null;
   const { x, y } = inEngine(press, seen.window);
   const { canvasRect, slideRect } = seen;
   if (!canvasRect || !slideRect) return null;
@@ -242,6 +275,8 @@ async function inSlides(control: Control, press: Press): Promise<Place | "engine
     const { selection: was } = (await control.execute("document.inspect")) as Deck;
     const { left, width } = press.canvas.getBoundingClientRect();
     await pressLeft({ ...press, x: left + (besideLast(x, canvasRect[0]) * width) / seen.window[0] }, true);
+    // It answers before it takes the press in a drawing: asked in the next, it tells the slide pressed, and not the one before.
+    await frames(1);
     const { selection, slides } = (await control.execute("document.inspect")) as Deck;
     if (was.slides.length > 1 && was.slides.includes(slides[selection.slide]?.id ?? -1)) await control.execute("slide.selectSlides", { ids: was.slides }).catch(() => undefined);
     return { in: "strip", slide: selection.slide, hidden: Boolean(slides[selection.slide]?.hidden) };

@@ -7,7 +7,7 @@
   .office:has(.slide-rail) .office-body.with-comments { padding-inline-end: var(--rail); }
 }
 /* In the middle of what is under the first 59, however many buttons it has. */
-.slide-rail { position: absolute; z-index: 2; inset-block: 59px 0; inset-inline-end: 10px; width: 68px; pointer-events: none; }
+.slide-rail { position: absolute; z-index: 2; inset-block: 59px 0; inset-inline-end: 0; width: var(--rail, 88px); pointer-events: none; }
 .slide-rail { display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .slide-rail > button { display: grid; justify-items: center; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 16px; pointer-events: auto; }
 .slide-rail > button > span { display: grid; place-items: center; width: 60px; height: 32px; border-radius: 16px; }

@@ -46,13 +46,21 @@
 //   word processor and the presentations, and what is written over a word the
 //   space after it (chosen-by-press.js), and a press on a shape's words in the
 //   presentations puts the caret there (press-on-words.js);
+// - words chosen in either are dragged elsewhere (dragged-words.js, which hears a
+//   press before those that do something else with it);
 // - a Korean word is one word to the presentations too, pressed twice and by
 //   the keys (korean-words.js);
+// - what is typed on in the presentations is one undo (typed-together.js), and
+//   goes on in the look of what it is written over (over-paragraphs.js);
 // - undo and redo with nothing left say nothing (undo-keys.js).
 
+import { dragsWords } from "./dragged-words.js";
 import { writesOverPressed } from "./chosen-by-press.js";
 import { goesByKoreanWords } from "./korean-words.js";
+import { writesInFirstLook } from "./over-paragraphs.js";
+import { pastedParts } from "./pasted-parts.js";
 import { pressesWords } from "./press-on-words.js";
+import { typedIsOne } from "./typed-together.js";
 import { quietWhenUndone } from "./undo-keys.js";
 
 import { nameCommenter } from "./comment-names.js";
@@ -180,10 +188,15 @@ export async function fitEngine(control, ext, { locale, theme, author, file, reg
   const steps = [];
   const language = String(locale ?? "").toLowerCase().split(/[-_]/u)[0];
   const name = personName({ author, file });
+  const keepsParts = pastedParts(control, ext);
+  dragsWords(control, ext);
+  writesInFirstLook(control, ext);
+  typedIsOne(control, ext);
   writesOverPressed(control, ext);
   pressesWords(control, ext);
   goesByKoreanWords(control, ext);
   quietWhenUndone(control, ext);
+  keepsParts();
   steps.push(() => fitLanguage(control, ext, { locale, region }));
   // Each starts in the computer's light or dark, or as it was last, whatever Leafen's is.
   const appearance = theme === "dark" ? "dark" : "light";
@@ -191,8 +204,13 @@ export async function fitEngine(control, ext, { locale, theme, author, file, reg
   if (ext === "xlsx") steps.push(() => control.execute("view.theme", { mode: appearance }));
   if (ext === "pptx" && theme === "dark") steps.push(() => control.execute("view.dark", { on: true }));
   if (ext === "pptx") steps.push(() => control.request("ui.set", { fontNotice: false, language, ...(notesPrompts[language] ? { notesPrompt: notesPrompts[language] } : {}) }));
+  // A slideshow plays alone however it is started: the presenter window the engine opens beside it as it starts is one the
+  // office has of its own, and from a file on a page it had Leafen ask, over the slides, whether to open an address.
+  if (ext === "pptx") steps.push(() => control.execute("show.presenter", { on: false }));
   if (ext === "docx") steps.push(() => control.execute("tools.customizeRibbon", { hide: "Citations" }));
   if (ext === "docx") steps.push(() => control.execute("ui.shareButton", { value: false }));
+  // What is pasted goes in as it was copied: a space went in before what came right after a full stop (v1.txt was v1. txt).
+  if (ext === "docx") steps.push(() => control.execute("file.options", { pasteAdjustsSpacing: false }));
   if (ext === "docx" && name) steps.push(() => control.execute("file.options", { author: name, initials: initialsOf(name) }));
   if (ext === "pptx" && name) steps.push(() => nameCommenter(control, name));
   for (const step of steps) await step().catch(() => undefined);

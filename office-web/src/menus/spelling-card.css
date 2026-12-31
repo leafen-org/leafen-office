@@ -8,3 +8,14 @@
 .spelling-more { position: relative; }
 .spelling-card .reading-review-head { gap: 4px; }
 .spelling-card .reading-review-foot .pill { justify-content: center; }
+/* What a word spelled wrong may be, over it as it is pressed (links/spelled.ts): the word, and a round for each thing else. */
+.spelled-box { position: fixed; inset: auto; display: flex; align-items: center; gap: 2px; box-sizing: border-box; block-size: 36px; max-inline-size: calc(100vw - 16px); margin: 0; border: 0;
+  padding: 4px; border-radius: 8px; overflow: visible; background: var(--panel); color: var(--text); box-shadow: 0 1px 3px var(--shade-30), 0 4px 8px 3px var(--shade-15); }
+.spelled-box > button { flex: none; block-size: 28px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.spelled-box > button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.spelled-box > .spelled-word { flex: 0 1 auto; min-inline-size: 0; padding-inline: 8px; border-radius: 4px; overflow: hidden;
+  color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.spelled-box > .round { display: grid; place-items: center; inline-size: 28px; min-inline-size: 0; padding: 0; border-radius: 50%; }
+.spelled-box svg { fill: currentColor; }
+.spelled-box > .review-list[hidden] { display: none; }
+@media print { .spelled-box { display: none; } }

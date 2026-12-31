@@ -8,7 +8,7 @@
 // presentations' engine tells nothing of its list, whose things are told by how the deck stands (deckUndo.ts), but for
 // a picture's (slidePictures.ts).
 import { deckUndo } from "./deckUndo";
-import { doneSince } from "./enteredCells";
+import { doneSince } from "./cellSteps";
 import { oneStep, perFrame, together, type Call, type Control } from "./engineCalls";
 import type { Kind } from "./engine";
 

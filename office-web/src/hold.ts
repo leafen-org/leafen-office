@@ -14,9 +14,9 @@
 // someone else holding the file now, is told lost and reads it.
 import { loadSession } from "@leafen/shared-web/authSessionStore";
 import { tellTab } from "@leafen/shared-web/tabState";
-import { lockGone, lockKept } from "./lockName";
+import { handName, lockGone, lockKept, openHere } from "./lockName";
 import { Refusal } from "./refusals";
-import { host, LockedElsewhere, NotOpened, openForEditing, type Opened } from "./wopi";
+import { host, LockedElsewhere, NewerVersion, NotOpened, openForEditing, Unreached, type Opened } from "./wopi";
 
 type File = ReturnType<typeof host>;
 
@@ -36,8 +36,8 @@ const tokenMargin = 30 * 60_000;
 export type Held = {
   /** The file as it is reached now (its access token renewed). */
   file: () => File;
-  /** Runs a write under the lock, taking a lapsed lock back once and trying again. */
-  under: <T>(write: (file: File) => Promise<T>) => Promise<T>;
+  /** Runs a write under the lock, taking a lapsed lock back once and trying again; `saves`, one of what the editor has, tried again where no answer came. */
+  under: <T>(write: (file: File) => Promise<T>, saves?: boolean) => Promise<T>;
   /** Takes the lock back where it lapsed: false when someone else holds it. */
   retake: () => Promise<boolean>;
   /** Asks for a new access token, the one held being refused: whether one was given. */
@@ -48,11 +48,25 @@ export type Held = {
   stop: (release: boolean) => Promise<void>;
 };
 
-export function holdFile(fileId: string, opened: Opened, first: File, lock: string, { lost, seen, newer, signedOut }: {
+/**
+ * Takes a file from another of the person's own windows for this page as it is opened again (wopi.ts takeHere), which goes
+ * by the same name then (lockName.ts). This browser's name for the file is left to an editor it has of it here: that one,
+ * opened again once it has lost the file, would have it back by this page's name.
+ */
+export const takenForHere = (fileId: string, file: File, lock: string) => async (): Promise<boolean> => {
+  if (!(await file.takeHere(lock))) return false;
+  handName(fileId, lock);
+  if (!(await openHere(fileId))) await lockKept(fileId, lock);
+  return true;
+};
+
+export function holdFile(fileId: string, opened: Opened, first: File, lock: string, { lost, seen, unsaved, newer, signedOut }: {
   /** Someone else holds the file now, or the person themself elsewhere: nothing more is saved in it from here. */
   lost: () => void;
   /** The version the editor's content is of, "" where it isn't known. */
   seen: () => string;
+  /** Whether the person is writing, or anything they wrote isn't saved. */
+  unsaved: () => boolean;
   newer: () => void;
   /** The sign-in the file was opened with ended (true), and the person signed in again (false). */
   signedOut: (now: boolean) => void;
@@ -117,15 +131,21 @@ export function holdFile(fileId: string, opened: Opened, first: File, lock: stri
     if (answer?.status === 401) await readmit();
   };
   let renewer = window.setInterval(() => void renew(), renewEvery);
+  // The editor's own writes on their way, and the version the last of them made: the drive has it before its answer is
+  // heard here, and asked in between it says a version no one has seen yet, which is no one else's. A save no answer
+  // came to may be there too (`unheard`): while there is anything to lose by it, the next, whose answer says whose the
+  // version is, is waited for.
+  let sending = 0, own = "", unheard = false;
+  const maybeOwn = () => sending > 0 || (unheard && unsaved());
   // Looked for only while the page shows: one out of sight finds it when it is come back to, or as it saves.
   const look = async () => {
     const before = seen();
-    if (!before || document.visibilityState !== "visible") return;
+    if (!before || maybeOwn() || document.visibilityState !== "visible") return;
     const info = await file.info().catch((error: unknown) => {
       if (refusedSignIn(error)) void readmit();
       return null;
     });
-    if (!stopped && info?.Version && info.Version !== before && seen() === before) newer();
+    if (!stopped && !maybeOwn() && info?.Version && info.Version !== own && info.Version !== before && seen() === before) newer();
   };
   // A computer that slept may have let the lock lapse: it is taken back first thing.
   let lastTick = Date.now();
@@ -156,7 +176,7 @@ export function holdFile(fileId: string, opened: Opened, first: File, lock: stri
     renewer = window.setInterval(() => void renew(), renewEvery);
     ticker = window.setInterval(tick, tickEvery);
     await readmit();
-    if (await retake()) lockKept(fileId, lock);
+    if (await retake()) void lockKept(fileId, lock);
   };
   // Heard before the page's own letting go of the locks it asked for (wopi.ts), which leaves this one to its holder.
   window.addEventListener("pagehide", left, true);
@@ -187,14 +207,24 @@ export function holdFile(fileId: string, opened: Opened, first: File, lock: stri
     file: () => file,
     retake,
     readmit,
-    async under(write) {
-      for (let tries = 0; ; tries += 1) {
-        try {
-          return await write(file);
-        } catch (error) {
-          const again = tries < 2 && (error instanceof LockedElsewhere ? await retake() : refusedSignIn(error) && (await readmit()));
-          if (!again) throw error;
+    async under(write, saves = false) {
+      sending += 1;
+      try {
+        for (let tries = 0; ; tries += 1) {
+          try {
+            const sent = await write(file);
+            own = (sent as { version?: string } | undefined)?.version ?? own;
+            if (saves) unheard = false;
+            return sent;
+          } catch (error) {
+            const again = tries < 2 && (error instanceof LockedElsewhere ? await retake() : refusedSignIn(error) && (await readmit()));
+            if (again) continue;
+            if (saves) unheard = error instanceof Unreached || (unheard && !(error instanceof NewerVersion || error instanceof LockedElsewhere));
+            throw error;
+          }
         }
+      } finally {
+        sending -= 1;
       }
     },
     switchTo(next, nextOpened) {

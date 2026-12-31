@@ -8,7 +8,8 @@
 // under addresses made here, each file's bytes going on to the studio as they
 // come. The page it is in lets this text alone run inline, by its hash (the
 // server's rules for the office's pages, and drive-web/public/sw.js's without
-// the server).
+// the server). Before all of the studio's own it hears what is typed there, too
+// (at the end).
 (() => {
   const types = { js: "text/javascript", css: "text/css", wasm: "application/wasm", woff2: "font/woff2", svg: "image/svg+xml", png: "image/png", ico: "image/x-icon" };
   const holder = window.parent;
@@ -147,4 +148,78 @@
     open({ ...event.data.leafenStudioFiles, port: event.ports[0] }).catch(() => told("failed"));
   };
   window.addEventListener("message", given, true);
+})();
+
+// The first Korean typed in an app after a Mac was signed in to comes to a Safari's page, and the Mac app's, with no letter
+// told of as being put together: a key's letter is written as any other, and the next key writes 이 over the ㅇ before it —
+// where that stands in the field still. The studio empties its field at each, so 있다 was ㅇㅣㅆ다 till the input method
+// went on to the other way. So the field keeps what was written so, the studio shown what comes after it alone, and is told
+// of a letter being put together, as other browsers tell it: it writes the letter over itself then, one undo to a letter.
+(() => {
+  // An iPad's field is another, and an iPhone's letters come in another way, which the studio knows.
+  if (typeof GestureEvent === "undefined" || navigator.maxTouchPoints > 1) return;
+  const korean = /^[\u3131-\u3163\uac00-\ud7a3]$/u;
+  const modifiers = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+  const own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  // The field so written in, null for none; where in it what the studio is shown begins; the letter it was told of as being
+  // put together, and what the browser is about to write.
+  let field = null, from = 0, letter = null, about = null;
+  const told = new WeakSet();
+  const tell = (event) => {
+    told.add(event);
+    field.dispatchEvent(event);
+  };
+  const ends = () => {
+    if (letter === null) return;
+    const data = letter;
+    letter = null;
+    tell(new CompositionEvent("compositionend", { data, bubbles: true }));
+  };
+  /** The letter is done, and none is written over it: the field is the studio's again. */
+  const over = () => {
+    if (!field) return;
+    ends();
+    delete field.value;
+    own.set.call(field, "");
+    field = null;
+  };
+  const begins = (target, at) => {
+    if (!field) {
+      field = target;
+      Object.defineProperty(field, "value", {
+        configurable: true,
+        get: () => own.get.call(target).slice(from),
+        // Emptied as the letter is done, it is shown what comes after that.
+        set: (text) => (text === "" ? (from = own.get.call(target).length) : own.set.call(target, own.get.call(target).slice(0, from) + text)),
+      });
+    }
+    from = at;
+    letter = "";
+    tell(new CompositionEvent("compositionstart", { data: "", bubbles: true }));
+  };
+  const hears = (kind, heard) => window.addEventListener(kind, (event) => told.has(event) || heard(event), true);
+  hears("beforeinput", ({ target, data, inputType, isComposing }) => {
+    about = null;
+    if (!(target instanceof HTMLTextAreaElement) || !target.matches('[aria-label="문서 편집 입력"]') || isComposing) return;
+    const writes = inputType === "insertText";
+    if (korean.test(data ?? "") && (writes || (inputType === "insertReplacementText" && letter !== null))) {
+      if (writes) ends();
+      about = data;
+    } else over();
+  });
+  hears("input", (event) => {
+    const data = about;
+    about = null;
+    if (data === null || event.data !== data) return;
+    event.stopImmediatePropagation();
+    if (letter === null) begins(event.target, event.target.selectionStart - 1);
+    // Whatever was chosen in the document may not be written over.
+    if (letter === null) return;
+    letter = data;
+    tell(new CompositionEvent("compositionupdate", { data, bubbles: true }));
+    tell(new InputEvent("input", { data, inputType: "insertCompositionText", isComposing: true, bubbles: true }));
+  });
+  hears("keydown", ({ key, keyCode }) => keyCode !== 229 && !modifiers.has(key) && over());
+  for (const kind of ["compositionstart", "pointerdown", "paste", "cut", "drop"]) hears(kind, over);
+  hears("focusout", ({ target }) => target === field && over());
 })();

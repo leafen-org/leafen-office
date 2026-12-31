@@ -1,8 +1,8 @@
 diff --git a/crates/ui-egui/src/control/handler.rs b/crates/ui-egui/src/control/handler.rs
-index 1cc1f7f..5dcd58e 100644
+index 4b1eb33..324a2c4 100644
 --- a/crates/ui-egui/src/control/handler.rs
 +++ b/crates/ui-egui/src/control/handler.rs
-@@ -282,9 +282,11 @@ fn open_dialogs(app: &WordApp) -> Value {
+@@ -285,9 +285,11 @@ fn open_dialogs(app: &WordApp) -> Value {
      dialogs::inspect(&app.dialog_host)
  }
  

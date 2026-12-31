@@ -6,7 +6,7 @@ import { accessibilityLine } from "./accessibilitySettings";
 import { calculates } from "./calculation";
 import { onMac } from "./keys";
 import { extractLine, sheetChipLines, sheetChipLooks } from "./smartChips";
-import { named, runs, under, type Ask, type Do, type Field, type Here, type Line, type Menu, type OwnKeys, type Tool } from "./types";
+import { named, runs, under, type AskRead, type Do, type Field, type Here, type Line, type Menu, type OwnKeys, type Tool } from "./types";
 import { customAngles, functionCategories, moveLines, randomize, settingsLine, sortRange, splitLine, suggestionControls, trimWhitespace, wrapLines } from "./sheetsMore";
 import { keepView, keptView } from "./viewKept";
 import { checkFormulas } from "./sheetChecks";
@@ -14,7 +14,7 @@ import { importLine } from "./sheetImport";
 import { protect, unprotect } from "./sheetProtect";
 import { dropdown, functionsLine, namesLine, optimization, validationLine, windowKeys } from "./engineWindows";
 import { columnLines, insertKeys, rowLines } from "./insertLines";
-import { fillKeys } from "./sheetObjects";
+import { emptyingKeys, fillKeys, looksNowhere, toCells } from "./sheetObjects";
 import { deleteColumnLine, deleteRowLine, deleteValuesLine, filterLine, freezeLines, sortSheetLines } from "./sheetPlaces";
 import { showsLine } from "./sheetShows";
 import { sheetTurnKeys } from "./sheetTurns";
@@ -30,7 +30,7 @@ const picture = (placement: "cell" | "overCells"): Do => (doing) =>
 export const comment: Do = (doing) => {
   const on = cellFor({ execute: doing.run }).catch(() => null);
   const words = (label: MessageKey): Field[] => [{ name: "text", label, kind: "lines" }];
-  const before = on.then((cell): Partial<Ask> => {
+  const before = on.then((cell): AskRead => {
     const thread = cell ? saidOn(cell) : [];
     return thread.length ? { thread, fields: words("comments.reply") } : {};
   });
@@ -48,13 +48,21 @@ export const note: Do = (doing) => doing.note();
 export const sheetKeys: OwnKeys[] = [
   ...insertKeys,
   ...fillKeys,
+  ...emptyingKeys,
   ...sheetTurnKeys,
   ...windowKeys,
   { keys: "Alt+F1", do: insertChart },
-  ...["Mod+T", "Mod+L", "Ctrl+T", "Ctrl+L"].map((keys) => ({ keys, do: ((doing) => doing.run("insert.table")) as Do })),
+  ...["Mod+T", "Mod+L", "Ctrl+T", "Ctrl+L"].map((keys) => ({ keys, do: toCells("insert.table") })),
   ...["Mod+Shift+F2", "Ctrl+Shift+F2"].map((keys) => ({ keys, do: comment })),
+  // As the toolbar's own, so that the row of a merged title goes with its letters (mergedRows.ts).
+  ...["Mod+Shift+", "Ctrl+Shift+"].flatMap((held) => [[`${held}.`, "home.increaseFontSize"], [`${held},`, "home.decreaseFontSize"]]).map(([keys, command]): OwnKeys => ({
+    keys, waits: true, when: (here) => !here.boxed, do: async (doing) => ((await doing.keysTo?.()) === "writing" ? undefined : doing.run(command)) })),
   ...(onMac ? [{ keys: "Ctrl+H", do: (() => undefined) as Do }] : []),
 ];
+
+/** What gives the cells chosen a look is greyed with a picture or a shape chosen over them, which it isn't for (sheetObjects.ts), and on a sheet whose protection keeps every look as it is. */
+const looks = { off: (here: Here) => looksNowhere(here) || here.view.keepsLooks === true };
+const looking = (tools: Tool[]): Tool[] => tools.map((tool) => (tool === "line" ? tool : { ...tool, ...looks }));
 
 /** The sheet's rules, in their side sheet (RulesPanel.tsx). */
 export const conditional: Line = { label: "format.conditional", do: (doing) => doing.chips?.panel("rules") };
@@ -186,8 +194,8 @@ export const sheetMenus: Menu[] = [
       under("view.freeze", freezeLines),
       // On its keys where the cells are, not in one being written in.
       under("view.group", [
-        runs("group.make", "data.group", undefined, { keys: "Alt+Shift+Right", own: true, ownWhen: (here) => !here.boxed }),
-        runs("view.ungroup", "data.ungroup", undefined, { keys: "Alt+Shift+Left", own: true, ownWhen: (here) => !here.boxed }),
+        runs("group.make", "data.group", undefined, { keys: "Alt+Shift+Right", own: true, ownWhen: (here) => !here.boxed, do: toCells("data.group") }),
+        runs("view.ungroup", "data.ungroup", undefined, { keys: "Alt+Shift+Left", own: true, ownWhen: (here) => !here.boxed, do: toCells("data.ungroup") }),
       ]),
       under("menu.comments", [
         runs("menu.showComments", "review.showComments", undefined, { keys: "Mod+Alt+Shift+A", own: true }), runs("menu.showNotes", "review.showAllNotes"),
@@ -236,26 +244,26 @@ export const sheetMenus: Menu[] = [
     lines: [
       { label: "format.theme", do: (doing) => doing.chips?.panel("themes") },
       "line",
-      under("format.number", numbers),
+      under("format.number", numbers, looks),
       under("format.text", [
         runs("format.bold", "home.bold", undefined, { keys: "Mod+B", on: is("bold") }),
         runs("format.italic", "home.italic", undefined, { keys: "Mod+I", on: is("italic") }),
         runs("format.underline", "home.underline", undefined, { keys: "Mod+U", on: is("underline") }),
         runs("format.strike", "home.strikethrough", undefined, { keys: "Mod+Shift+X", on: is("strike") }),
-      ]),
-      under("format.alignment", [...aligns, "line", ...valigns]),
-      wrapLines,
-      under("format.rotate", rotations),
+      ], looks),
+      under("format.alignment", [...aligns, "line", ...valigns], looks),
+      { ...(wrapLines as Exclude<Line, "line">), ...looks },
+      under("format.rotate", rotations, looks),
       sheetChipLooks,
       "line",
-      under("tool.size", sizes.map((size) => named(String(size), "home.fontSize", { size }, { on: (here) => here.size === size }))),
-      under("format.merge", merges),
+      under("tool.size", sizes.map((size) => named(String(size), "home.fontSize", { size }, { on: (here) => here.size === size })), looks),
+      under("format.merge", merges, looks),
       "line",
-      runs("format.asTable", "home.formatAsTable", { style: "TableStyleMedium2" }, { keys: "Mod+Alt+T", own: true }),
+      runs("format.asTable", "home.formatAsTable", { style: "TableStyleMedium2" }, { keys: "Mod+Alt+T", own: true, ...looks }),
       conditional,
       { label: "format.alternating", do: ({ page }) => page.alternating?.(), off: (_here, page) => !page.alternating },
       "line",
-      runs("format.clear", "edit.clearFormats", undefined, { keys: "Mod+\\", own: true }),
+      runs("format.clear", "edit.clearFormats", undefined, { keys: "Mod+\\", own: true, ...looks }),
     ],
   },
   {
@@ -307,40 +315,42 @@ export const sheetTools: Tool[] = [
   { icon: "paint", label: "tool.paint", do: (doing) => doing.run("edit.formatPainter") },
   { shown: (here) => `${typeof here.view.zoom === "number" ? here.view.zoom : 100}%`, label: "view.zoom", width: 75, fitted: true, lines: zooms },
   "line",
-  // The locale's currency, as Format › Number › Currency puts it in.
-  { icon: "currency", label: "tool.currency", do: (doing) => doing.run("home.numberFormat", { code: sheetFormats().currency }) },
-  { icon: "percent", label: "tool.percent", do: (doing) => doing.run("home.percent") },
-  { icon: "fewer", label: "number.fewer", do: (doing) => doing.run("home.decreaseDecimal") },
-  { icon: "further", label: "number.further", do: (doing) => doing.run("home.increaseDecimal") },
-  { icon: "number", label: "tool.moreFormats", lines: numbers },
-  "line",
-  { shown: (here) => here.font ?? "", label: "tool.font", width: 97, lines: fontLines((name) => named(name, "home.fontName", { name }, { on: (here) => here.font === name })) },
-  "line",
-  { number: (here) => here.size, label: "tool.size", set: (size) => (doing) => doing.run("home.fontSize", { size }), less: (doing) => doing.run("home.decreaseFontSize"), more: (doing) => doing.run("home.increaseFontSize"),
-    lessKeys: "Mod+Shift+,", moreKeys: "Mod+Shift+." },
-  "line",
-  { icon: "bold", label: "format.bold", keys: "Mod+B", do: (doing) => doing.run("home.bold"), on: is("bold") },
-  { icon: "italic", label: "format.italic", keys: "Mod+I", do: (doing) => doing.run("home.italic"), on: is("italic") },
-  { icon: "strike", label: "format.strike", keys: "Mod+Shift+X", do: (doing) => doing.run("home.strikethrough"), on: is("strike") },
-  { icon: "textColour", label: "tool.textColour", lines: [{ label: "tool.textColour", colour: {
-    none: "colour.reset", current: (here) => here.colours?.text, theme: "sheets",
-    pick: (colour) => (doing) => doing.run("home.fontColor", { color: colour ?? "auto" }) } }, "line", conditional] },
-  "line",
-  { icon: "fill", label: "tool.fill", lines: [{ label: "tool.fill", colour: {
-    none: "colour.reset", current: (here) => here.colours?.fill, theme: "sheets",
-    pick: (colour) => (doing) => doing.run("home.fillColor", { color: colour ?? "none" }) } }, "line", conditional,
-    { label: "format.alternating", do: ({ page }) => page.alternating?.(), off: (_here, page) => !page.alternating }] },
-  { icon: "borders", label: "tool.borders", lines: borders },
-  { icon: "merge", label: "format.merge", do: (doing) => doing.run("home.mergeCells"), listLabel: "tool.mergeType", lines: merges },
-  "line",
-  { icon: "left", label: "tool.horizontalAlign", lines: aligns },
-  { icon: "middle", label: "tool.verticalAlign", lines: valigns },
-  // Overflow and Wrap: cutting the words off has no place in an Excel file.
-  { icon: "wrap", label: "tool.textWrap", lines: (here) => [
-    { label: "wrap.overflow", do: (doing) => (here.wrap ? doing.run("home.wrapText") : undefined), on: () => !here.wrap },
-    { label: "wrap.wrap", do: (doing) => (here.wrap ? undefined : doing.run("home.wrapText")), on: () => Boolean(here.wrap) },
-  ] },
-  { icon: "rotate", label: "tool.textRotation", lines: rotations },
+  ...looking([
+    // The locale's currency, as Format › Number › Currency puts it in.
+    { icon: "currency", label: "tool.currency", do: (doing) => doing.run("home.numberFormat", { code: sheetFormats().currency }) },
+    { icon: "percent", label: "tool.percent", do: (doing) => doing.run("home.percent") },
+    { icon: "fewer", label: "number.fewer", do: (doing) => doing.run("home.decreaseDecimal") },
+    { icon: "further", label: "number.further", do: (doing) => doing.run("home.increaseDecimal") },
+    { icon: "number", label: "tool.moreFormats", lines: numbers },
+    "line",
+    { shown: (here) => here.font ?? "", label: "tool.font", width: 97, lines: fontLines((name) => named(name, "home.fontName", { name }, { on: (here) => here.font === name })) },
+    "line",
+    { number: (here) => here.size, label: "tool.size", set: (size) => (doing) => doing.run("home.fontSize", { size }), less: (doing) => doing.run("home.decreaseFontSize"), more: (doing) => doing.run("home.increaseFontSize"),
+      lessKeys: "Mod+Shift+,", moreKeys: "Mod+Shift+." },
+    "line",
+    { icon: "bold", label: "format.bold", keys: "Mod+B", do: (doing) => doing.run("home.bold"), on: is("bold") },
+    { icon: "italic", label: "format.italic", keys: "Mod+I", do: (doing) => doing.run("home.italic"), on: is("italic") },
+    { icon: "strike", label: "format.strike", keys: "Mod+Shift+X", do: (doing) => doing.run("home.strikethrough"), on: is("strike") },
+    { icon: "textColour", label: "tool.textColour", lines: [{ label: "tool.textColour", colour: {
+      none: "colour.reset", current: (here) => here.colours?.text, theme: "sheets",
+      pick: (colour) => (doing) => doing.run("home.fontColor", { color: colour ?? "auto" }) } }, "line", conditional] },
+    "line",
+    { icon: "fill", label: "tool.fill", lines: [{ label: "tool.fill", colour: {
+      none: "colour.reset", current: (here) => here.colours?.fill, theme: "sheets",
+      pick: (colour) => (doing) => doing.run("home.fillColor", { color: colour ?? "none" }) } }, "line", conditional,
+      { label: "format.alternating", do: ({ page }) => page.alternating?.(), off: (_here, page) => !page.alternating }] },
+    { icon: "borders", label: "tool.borders", lines: borders },
+    { icon: "merge", label: "format.merge", do: (doing) => doing.run("home.mergeCells"), listLabel: "tool.mergeType", lines: merges },
+    "line",
+    { icon: "left", label: "tool.horizontalAlign", lines: aligns },
+    { icon: "middle", label: "tool.verticalAlign", lines: valigns },
+    // Overflow and Wrap: cutting the words off has no place in an Excel file.
+    { icon: "wrap", label: "tool.textWrap", lines: (here) => [
+      { label: "wrap.overflow", do: (doing) => (here.wrap ? doing.run("home.wrapText") : undefined), on: () => !here.wrap },
+      { label: "wrap.wrap", do: (doing) => (here.wrap ? undefined : doing.run("home.wrapText")), on: () => Boolean(here.wrap) },
+    ] },
+    { icon: "rotate", label: "tool.textRotation", lines: rotations },
+  ]),
   "line",
   { icon: "link", label: "tool.insertLink", keys: "Mod+K", do: link },
   { icon: "comment", label: "tool.insertComment", keys: "Mod+Alt+M", do: comment },

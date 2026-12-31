@@ -54,8 +54,10 @@
 .publish-plays { display: grid; gap: 8px; margin-block-start: 24px; }
 .publish-picks, .publish-own { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 :is(.publish-picks, .publish-own) > label { position: relative; padding-block-start: 8px; }
-:is(.publish-picks, .publish-own) > label > span { position: absolute; inset-block-start: 0; inset-inline-start: 12px; padding: 0 4px; background: var(--panel); font-size: 12px; line-height: 16px; }
-:is(.publish-picks, .publish-own) > label > :is(select, input) { box-sizing: border-box; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--muted); border-radius: 4px;
+:is(.publish-picks, .publish-own) > label > span { position: absolute; inset-block-start: 0; inset-inline-start: 12px; padding: 0 4px;
+  background: var(--panel); font-size: 12px; line-height: 16px; }
+.publish-picks .leafen-list-pick { display: grid; }
+:is(.publish-picks, .publish-own) > label > input, .publish-picks select { box-sizing: border-box; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--muted); border-radius: 4px;
   background: transparent; color: var(--text); font-family: inherit; font-size: 16px; font-weight: 400; }
 .dialog.publish .publish-note { font-size: 13px; color: var(--text); }
 .dialog.publish .publish-unshown { margin-block-start: 12px; }
@@ -83,7 +85,8 @@
 .publish-settings .check-line { display: flex; align-items: center; gap: 21px; min-height: 36px; margin-block-start: 16px; padding-inline-start: 13px; }
 .publish-settings .check-line + .check-line, .publish-organization + .check-line { margin-block-start: 11px; }
 .publish-settings .check-line > input { width: 18px; height: 18px; margin: 0; }
-.publish-organization { justify-self: stretch; height: 40px; margin-block-start: 13px; padding-inline: 16px; border: 1px solid var(--muted); border-radius: 4px;
+.publish-organization { --pick-room: 36px; --pick-edge: 10px; justify-self: stretch; margin-block-start: 13px; }
+.publish-organization > select { height: 40px; padding-inline-start: 16px; border: 1px solid var(--muted); border-radius: 4px;
   background: transparent; color: var(--text); font: inherit; font-size: 16px; }
 .dialog.publish .publish-inside-only { margin-block-start: 4px; padding-inline-start: 13px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .dialog.publish .dialog-buttons { margin-block-start: 28px; }

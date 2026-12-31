@@ -4,9 +4,9 @@
 // loading for good. What the text chosen has several of is left empty, and only what was changed here is put on it.
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon } from "@leafen/shared-web/icons";
 import { NumberBox } from "@leafen/shared-web/numberBox";
 import { spokenBundle, t, type MessageKey } from "../i18n";
+import { ListPick } from "../ListPick";
 import { Opens } from "../PanelParts";
 import { Colours } from "./Colours";
 import { fontsOffered } from "./common";
@@ -98,14 +98,11 @@ export function FontWindow({ engine, one, ran, onRefused, onClose }: {
   const font = (name: "font" | "asian", label: MessageKey, first = false) => (
     <label className="font-field">
       <span>{t(label)}</span>
-      <span className="select">
-        <select autoFocus={first} value={now[name]} style={{ fontFamily: now[name] ? `"${now[name]}", system-ui, sans-serif` : undefined }} onChange={(event) => put({ [name]: event.target.value })}>
-          {/* Several, or none named: no name to choose, and none to go back to once one is. */}
-          {!was[name] && <option value="" disabled={Boolean(now[name])} hidden={Boolean(now[name])}>{t(name === "asian" && was.font ? "fontWindow.unnamed" : "fontWindow.several")}</option>}
-          {[...new Set([...(was[name] ? [was[name]] : []), ...fontsOffered()])].map((one) => <option key={one} value={one} style={{ fontFamily: `"${one}", system-ui, sans-serif` }}>{one}</option>)}
-        </select>
-        <CaretDownIcon size={16} />
-      </span>
+      <ListPick className="select" autoFocus={first} value={now[name]} style={{ fontFamily: now[name] ? `"${now[name]}", system-ui, sans-serif` : undefined }} onChange={(event) => put({ [name]: event.target.value })}>
+        {/* Several, or none named: no name to choose, and none to go back to once one is. */}
+        {!was[name] && <option value="" disabled={Boolean(now[name])} hidden={Boolean(now[name])}>{t(name === "asian" && was.font ? "fontWindow.unnamed" : "fontWindow.several")}</option>}
+        {[...new Set([...(was[name] ? [was[name]] : []), ...fontsOffered()])].map((one) => <option key={one} value={one} style={{ fontFamily: `"${one}", system-ui, sans-serif` }}>{one}</option>)}
+      </ListPick>
     </label>
   );
   const number = (name: "size" | "spacing" | "kern", label: MessageKey, least: number, most: number, disabled = false) => (

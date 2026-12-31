@@ -4,19 +4,19 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 /**
- * The state, null at first, and what sets it once `first` is done, which answers when the page has it: every effect of that
+ * The state, null at first, and what sets it, which answers when the page has it: every effect of that
  * drawing is done by then. Asked for the same again, it answers as it did. And what lets go of it.
  */
-export function useStanding<Given extends object>(): [Given | null, (next: Given, first?: () => Promise<unknown> | undefined) => Promise<void>, () => void] {
+export function useStanding<Given extends object>(): [Given | null, (next: Given) => Promise<void>, () => void] {
   const [given, set] = useState<Given | null>(null);
   const stood = useRef<() => void>(() => undefined);
   const standing = useRef<{ next: Given; done: Promise<void> } | null>(null);
   // Whoever waits goes on in a turn of its own, after the effects of all this page has, whichever comes first.
   useEffect(() => stood.current(), [given]);
   useEffect(() => () => stood.current(), []);
-  const stand = useCallback((next: Given, first?: () => Promise<unknown> | undefined) => {
+  const stand = useCallback((next: Given) => {
     if (standing.current?.next === next) return standing.current.done;
-    const done = Promise.resolve(first?.()).then(() => new Promise<void>((resolve) => ((stood.current = resolve), set(() => next))));
+    const done = new Promise<void>((resolve) => ((stood.current = resolve), set(() => next)));
     standing.current = { next, done };
     return done;
   }, []);

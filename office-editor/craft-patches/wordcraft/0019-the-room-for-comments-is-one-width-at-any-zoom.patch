@@ -1,8 +1,8 @@
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index fcc877d..c01b310 100644
+index 39672d8..6baa819 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
-@@ -58,7 +58,7 @@ pub(crate) use cursor::caret_color_on;
+@@ -60,7 +60,7 @@ pub(crate) use cursor::caret_color_on;
  #[cfg(test)]
  pub(crate) use cursor::caret_contrast;
  pub use cursor::{caret_screen, pos_from_screen};
@@ -11,7 +11,7 @@ index fcc877d..c01b310 100644
  pub use geometry::{markup_width, sync_fit_zoom};
  use input::UnitDrag;
  pub(crate) use input::{hold_document_selection, release_document_selection};
-@@ -747,17 +747,16 @@ fn top_kept(shown: &ShownPages) -> Option<GoTo> {
+@@ -802,17 +802,16 @@ fn top_kept(shown: &ShownPages) -> Option<GoTo> {
      Some(if at.y <= 0.0 { GoTo::Top { page: page.page, fraction: 0.0 } } else { GoTo::Point { page: page.page, at, view: (0.5, 0.0) } })
  }
  
@@ -37,7 +37,7 @@ index fcc877d..c01b310 100644
  }
  
  /// Every page of the pass's layout on screen: the layout's content rects moved by where a placed page shows.
-@@ -916,8 +915,10 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -971,8 +970,10 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
          && app.session.view.mode == wordcraft_layout::ViewMode::Print
          && crate::chrome::Screen::of(&app.session.view) == crate::chrome::Screen::Normal;
      let options = LayoutOptions {
@@ -65,10 +65,10 @@ index c3ab146..907a765 100644
  /// balloons are shown at all, and no other markup needs the column.
  pub(super) fn floating_comments(app: &WordApp) -> bool {
 diff --git a/crates/ui-egui/src/canvas/tests/zoom.rs b/crates/ui-egui/src/canvas/tests/zoom.rs
-index d230934..aa47266 100644
+index f411696..a832584 100644
 --- a/crates/ui-egui/src/canvas/tests/zoom.rs
 +++ b/crates/ui-egui/src/canvas/tests/zoom.rs
-@@ -113,7 +113,8 @@ fn one_page_to_a_row_at_every_zoom_with_room_for_its_comments() {
+@@ -114,7 +114,8 @@ fn one_page_to_a_row_at_every_zoom_with_room_for_its_comments() {
          let card = h.state().canvas.balloon_rects.iter().find(|(i, _)| *i == id).map(|(_, r)| *r).expect("the comment has a card");
          let (before, after) = around(&h);
          assert!(card.min.x >= page.max.x && card.max.x <= view.max.x, "{percent} %: {card:?} beside {page:?} in {view:?}");

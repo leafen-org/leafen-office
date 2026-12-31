@@ -1,5 +1,6 @@
 // Hangul's, Japanese's and Chinese's faces (fonts.js): their files, the fonts of Office's they stand for by what the
 // names say, and which a file or what is written in it needs.
+import { charactersOf, common, isCommon } from "./common-letters.js";
 
 /** A face's files, regular and bold. */
 export const two = (folder, name, format = "ttf") => ["Regular", "Bold"].map((face) => `${folder}/${name}-${face}.${format}`);
@@ -51,6 +52,19 @@ export const cjkSerif = {
   hant: fetched("noto-serif-tc-2.003", "NotoSerifTC"),
 };
 export const facesOf = (lang, serif) => (serif ? [...cjkSerif[lang], ...cjk[lang]] : cjk[lang]);
+
+/** The faces kept with the letters most used alone too (common-letters.js), by their language: not those the server reads from their maker. */
+export const keptCommon = { ko: [...hangul.sans, ...hangul.serif], ...cjk };
+/** Of some faces' files, those that lack one of `letters` where they are read so. */
+export const lackedBy = (files, letters) => Object.entries(keptCommon).flatMap(([lang, own]) => {
+  const some = own.filter((file) => files.includes(file));
+  return some.length && [...letters].some((letter) => !isCommon(lang, letter)) ? some : [];
+});
+/** And those that lack none, which are read so for a file with these letters. */
+export const commonOf = (files, letters) => {
+  const lacked = lackedBy(files, letters);
+  return Object.values(keptCommon).flat().filter((file) => files.includes(file) && !lacked.includes(file));
+};
 
 /** Office's Japanese and Chinese fonts, by what their names say: their language, and whose files a run set in one wants. */
 export const cjkNames = [
@@ -185,16 +199,11 @@ const sign = {
 const facesOwn = { ko: [...hangul.sans, ...hangul.serif], ja: facesOf("ja", true), hant: facesOf("hant", true), hans: facesOf("hans", true) };
 const handed = (had) => Object.keys(facesOwn).filter((lang) => facesOwn[lang].some((file) => had.has(file)));
 
-/** A character set's Chinese characters: those its two-byte letters from `first` to `last` spell. */
-const charactersOf = (set, first, last, seconds) => {
-  const bytes = [];
-  for (let one = first; one <= last; one += 1) for (const [from, to] of seconds) for (let two = from; two <= to; two += 1) bytes.push(one, two);
-  return new Set(new TextDecoder(set).decode(new Uint8Array(bytes)));
-};
+/** The character sets' Chinese characters; Japan's with those of names Windows has beside them, 髙 and 﨑, which its faces have too. */
 let characterSets = null;
 const sets = () => (characterSets ??= {
-  ko: charactersOf("euc-kr", 0xCA, 0xFD, [[0xA1, 0xFE]]), ja: charactersOf("euc-jp", 0xB0, 0xF4, [[0xA1, 0xFE]]),
-  hant: charactersOf("big5", 0xA4, 0xF9, [[0x40, 0x7E], [0xA1, 0xFE]]), hans: charactersOf("gb2312", 0xB0, 0xF7, [[0xA1, 0xFE]]),
+  ko: charactersOf("euc-kr", 0xCA, 0xFD), ja: common("ja"),
+  hant: charactersOf("big5", 0xA4, 0xF9, [[0x40, 0x7E], [0xA1, 0xFE]]), hans: charactersOf("gb2312", 0xB0, 0xF7),
 });
 /** Of some Chinese characters, those the faces of these languages may lack: simplified Chinese's have them all. */
 const lacking = (characters, langs) => (langs.includes("hans") ? [] : characters.filter((one) => !langs.some((lang) => sets()[lang].has(one))));

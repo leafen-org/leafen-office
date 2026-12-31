@@ -3,6 +3,12 @@
 // word went by the letter. A word with Korean in it is all that is written together, its endings and its numbers with it,
 // as the word processor's engine and the system have it. Words with none stay as the engine has them.
 //
+// On a Mac ⌥→ goes to the end of the word, over the spaces before it, where the engine goes to the start of the next: in
+// any writing, with what stands between words, a comma in a number too, a stop of its own.
+//
+// Where words are chosen, a key that deletes by the word, or a Mac's ⌘⌫, deletes those: the engine passed over what was
+// chosen, and took out the word beside it.
+//
 // The engine is asked what it chose, or where its caret is, and told what to choose instead; what a person does next waits
 // for it (keys-held.js), but for a press more: what that chooses stands.
 import { drawAtOnce, takenByEngine } from "./late-keys.js";
@@ -40,10 +46,24 @@ const goes = {
     return koreanWord(letters, from - 1)?.[0] ?? null;
   },
 };
+/** Chinese and Japanese, of which the engine takes each letter for a word. */
+const each = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
+/** Where the word at a place, or the next after it, ends, as ⌥→ has it on a Mac; null at a paragraph's end. */
+function wordsEnd(letters, at) {
+  let to = at;
+  while (isSpace(letters[to])) to += 1;
+  if (to >= letters.length) return to > at ? to : null;
+  if (each.test(letters[to])) return to + 1;
+  const written = (at) => inWord(letters, at) && letters[at] !== ",", word = written(to);
+  do to += 1; while (to < letters.length && !isSpace(letters[to]) && !each.test(letters[to]) && written(to) === word);
+  return to;
+}
 const byKey = { ArrowRight: "after", Delete: "after", ArrowLeft: "before", Backspace: "before" };
 const mac = /Mac|iP(?:hone|ad|od)/u.test(globalThis.navigator?.platform ?? "");
 /** ⌥ on a Mac, Ctrl elsewhere: the engine knows them by Ctrl alone, on a Mac too, and may have been handed one so. */
 const byTheWord = ({ altKey, ctrlKey, metaKey }) => !metaKey && (mac ? altKey !== ctrlKey : ctrlKey && !altKey);
+/** ⌘⌫ on a Mac, which the engine knows as ⌥⌫. */
+const byTheLine = ({ key, altKey, ctrlKey, metaKey }) => mac && key === "Backspace" && metaKey && !altKey && !ctrlKey;
 
 /** What the engine has chosen in its words, with the letters of its paragraphs; null where its caret is in none, or a window of its own has the keys. */
 async function chosenIn(control) {
@@ -74,23 +94,21 @@ async function chooseWords(control, one) {
   await control.execute("text.select", forth ? { anchor: start, caret: end } : { anchor: end, caret: start });
 }
 
-/** Does what a key by the word does, by the Korean word its caret is at, or gives the engine the key, as it knows it where words are written. */
+/** Does what a key by the word does, to what is chosen or by the Korean word its caret is at, or gives the engine the key, as it knows it where words are written. */
 async function goByWord(control, event) {
-  const { key, code, keyCode, shiftKey, ctrlKey, altKey, target } = event, takes = key === "Delete" || key === "Backspace";
+  const { key, code, keyCode, shiftKey, ctrlKey, altKey, metaKey, target } = event, takes = key === "Delete" || key === "Backspace";
   // It answers before it takes the keys it was told of since its last picture, as the one before this.
   drawAtOnce();
   const { anchor, caret, paragraphs } = (await chosenIn(control).catch(() => null)) ?? {};
-  const to = caret && !(takes && !same(anchor, caret)) ? goes[byKey[key]](paragraphs[caret[0]], caret[1]) : null;
+  // Sent, it is before whatever comes to the engine from then on, as are those below.
+  if (takes && caret && !same(anchor, caret)) return void control.execute("text.delete", {}).catch(() => undefined);
+  const go = mac && key === "ArrowRight" ? wordsEnd : goes[byKey[key]];
+  const to = caret && !metaKey ? go(paragraphs[caret[0]], caret[1]) : null;
   if (to === null) {
-    for (const kind of ["keydown", "keyup"]) {
-      const told = new KeyboardEvent(kind, { key, code, keyCode, shiftKey, ctrlKey: ctrlKey || Boolean(caret), altKey: altKey && !caret, bubbles: true, cancelable: true });
-      givenBack.add(told);
-      control.pastes.tell(target, told);
-    }
+    control.pastes.tellKey(target, { key, code, keyCode, shiftKey, ctrlKey: ctrlKey || (Boolean(caret) && !metaKey), altKey: altKey && !caret, metaKey, bubbles: true, cancelable: true }, givenBack);
     return;
   }
   const there = [caret[0], to];
-  // Sent, they are before whatever comes to the engine from then on.
   void control.execute("text.select", { anchor: takes || shiftKey ? anchor : there, caret: there }).catch(() => undefined);
   if (takes) void control.execute("text.delete", {}).catch(() => undefined);
 }
@@ -101,7 +119,7 @@ function hear() {
   on("pointerdown", (event) => { press = event; });
   on("pointerup", () => presses() === 2 && keysAfter(engine, chooseWords(engine, press)));
   window.addEventListener("keydown", (event) => {
-    if (!engine?.pastes || givenBack.has(event) || !takenByEngine(event.target) || !byKey[event.key] || !byTheWord(event)) return;
+    if (!engine?.pastes || givenBack.has(event) || !takenByEngine(event.target) || !byKey[event.key] || !(byTheWord(event) || byTheLine(event))) return;
     if (event.isComposing || event.keyCode === 229 || (event.shiftKey && !event.key.startsWith("Arrow"))) return;
     // Held down, a key comes faster than the engine answers: it goes no further than it is held.
     const over = asked && event.repeat;
@@ -115,7 +133,7 @@ function hear() {
 }
 if (globalThis.window) hear();
 
-/** Has the presentations choose, go and delete by the Korean word, and not by its syllables. */
+/** Has the presentations choose, go and delete by the Korean word, and not by its syllables, and go to a word's end by ⌥→ on a Mac. */
 export function goesByKoreanWords(control, ext) {
   engine = ext === "pptx" ? control : null;
 }

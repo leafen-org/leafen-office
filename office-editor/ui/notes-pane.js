@@ -9,6 +9,7 @@
 import { clipboardEvent } from "./clipboardEvent.js";
 import { drawAtOnce } from "./late-keys.js";
 import { tellNow } from "./keys-held.js";
+import { shapeOf } from "./slide-words.js";
 
 /** What is given to the engine by this file, which nobody did in the page. */
 const ours = new WeakSet();
@@ -57,7 +58,9 @@ export function pressNotesWhole(canvas, control, told) {
     if (under === "text") under = shows(event.clientY);
     let foot = over + firstLine * scale, below = event.clientY;
     // On the field itself, or on the line the pane is made taller by, or where there is no field: the engine's own.
-    if (under === "text" || !["", "default"].includes(under) || foot >= below || shows(foot) !== "text") return null;
+    if (under === "text" || !["", "default"].includes(under) || foot >= below) return null;
+    // Where a slow computer has the hand come there and press in one, the first drawing shows what it was over before.
+    if (shows(foot) !== "text" && shows(foot) !== "text") return null;
     while (below - foot > near) {
       const half = (foot + below) / 2;
       if (shows(half) === "text") foot = half;
@@ -65,7 +68,9 @@ export function pressNotesWhole(canvas, control, told) {
     }
     return foot;
   };
-  look();
+  // And told as its file opens and as anything may have changed what it shows (engine-shows.js, which comes after this): a
+  // finger, or a mouse that was there before the file, presses with no move before it.
+  queueMicrotask(() => control.shows?.((now) => ([seen, seenAt] = [now, performance.now()], told(now))));
   window.addEventListener("pointermove", (event) => event.target === canvas && !ours.has(event) && look(), { capture: true, passive: true });
   for (const kind of ["pointerup", "resize"]) window.addEventListener(kind, () => setTimeout(look, fresh), true);
   window.addEventListener("pointerdown", (event) => {
@@ -87,24 +92,61 @@ export function pressNotesWhole(canvas, control, told) {
   }
 }
 
-/** The words chosen in the engine's box that has the keys, `field` what it types through: none where nothing is, or where the browser has no clipboard for it. */
-export function chosenWords(field) {
-  const { clipboard } = navigator;
-  if (!clipboard || !field) return "";
+/**
+ * Has the engine drawn on `canvas` take its box, `field`, for having the keys, wherever on the page they are, till the
+ * answer is called: with a menu of the page's open over it, it answers no copy and hears no key. They stay where they are.
+ */
+export function asHavingKeys(canvas, field) {
+  const { activeElement: on } = document;
+  if (on === canvas || on === field) return () => undefined;
+  const names = [canvas, field].flatMap((one) => ["blur", "focus"].map((name) => [one, name, Object.getOwnPropertyDescriptor(one, name)]));
+  for (const [one, name] of names) one[name] = () => undefined;
+  Object.defineProperty(document, "activeElement", { configurable: true, get: () => field });
+  // It looks whether it has them as it hears of one of these.
+  tell(canvas, new FocusEvent("focus"));
+  return () => {
+    for (const [one, name, own] of names) own ? Object.defineProperty(one, name, own) : Reflect.deleteProperty(one, name);
+    Reflect.deleteProperty(document, "activeElement");
+    tell(canvas, new FocusEvent("blur"));
+  };
+}
+
+/** The words chosen in the box the engine writes in beside its `canvas`, `field` what it types through: none where nothing is. */
+export function chosenWords(canvas, field) {
+  if (!field) return "";
   let words = "";
-  const own = Object.getOwnPropertyDescriptor(clipboard, "writeText");
-  Object.defineProperty(clipboard, "writeText", { configurable: true, value: async (text) => void (words = String(text)) });
+  const hears = async (text) => void (words = String(text));
+  // A browser has no clipboard on a page that came over plain HTTP: the engine is shown one for as long as it is asked.
+  const { clipboard } = navigator, [on, name, value] = clipboard ? [clipboard, "writeText", hears] : [navigator, "clipboard", { writeText: hears }];
+  const own = Object.getOwnPropertyDescriptor(on, name);
+  Object.defineProperty(on, name, { configurable: true, value });
+  const letGo = asHavingKeys(canvas, field);
   try {
     // The page's own copying leaves this one alone (office-web's clipboardKeys.ts).
     tell(field, Object.assign(clipboardEvent("copy", new DataTransfer()), { onlyAsked: true }));
   } finally {
-    if (own) Object.defineProperty(clipboard, "writeText", own);
-    else delete clipboard.writeText;
+    letGo();
+    if (own) Object.defineProperty(on, name, own);
+    else Reflect.deleteProperty(on, name);
   }
   return words;
 }
 
-/** What the page asks of the box its engine has the keys in, and has it do: written there as by the person (notes-kept.js hears it). */
+/**
+ * Whether the box the engine types through stands over the one shape chosen on the slide, in its middle or as near as the
+ * window goes, and not over a pane: the middle of a table longer than the slide is under it, where the notes are written.
+ * It is asked `ask`, with what it told of its page.
+ */
+export async function overChosen(canvas, field, ask, { slideRect, canvasScale, window: drawn }) {
+  const { selection: { slide, shapes, text } } = await ask("document.inspect", {});
+  if (!field || text || shapes?.length !== 1 || !slideRect || !drawn?.[0]) return false;
+  const [x, y, w, h] = shapeOf((await ask("slide.inspect", { index: slide })).shapes, shapes[0])?.box ?? [];
+  const on = canvas.getBoundingClientRect(), { x: left, y: top } = field.getBoundingClientRect(), scale = on.width / drawn[0];
+  const stands = [(left - on.x) / scale, (top - on.y) / scale], middle = [slideRect[0] + (x + w / 2) * canvasScale, slideRect[1] + (y + h / 2) * canvasScale];
+  return middle.every((at, n) => Math.abs(Math.min(Math.max(at, 0), drawn[n]) - stands[n]) < 2);
+}
+
+/** What the page asks of the box its engine has the keys in, and has it do: written there as by the person (notes-kept.js and name-fields.js hear it). */
 export function boxControl(canvas) {
   const field = () => canvas.parentElement?.querySelector(":scope > input") ?? null;
   const mac = /Mac|iP(?:hone|ad|od)/u.test(navigator.platform);
@@ -112,9 +154,16 @@ export function boxControl(canvas) {
     for (const kind of ["keydown", "keyup"]) tellNow(canvas, new KeyboardEvent(kind, { key, code, ...held, bubbles: true, cancelable: true }));
   };
   return {
-    words: () => chosenWords(field()),
+    words: () => chosenWords(canvas, field()),
     all: () => press("a", "KeyA", { metaKey: mac, ctrlKey: !mac }),
     remove: () => press("Backspace", "Backspace"),
+    write: (words) => {
+      const on = field(), said = { data: words, inputType: "insertText", bubbles: true };
+      if (!on) return;
+      tellNow(on, new InputEvent("beforeinput", { ...said, cancelable: true }));
+      on.value += words;
+      tellNow(on, new InputEvent("input", said));
+    },
     paste: (words) => {
       const data = new DataTransfer();
       data.setData("text/plain", words);
@@ -125,29 +174,106 @@ export function boxControl(canvas) {
 
 /** Letters written from the right, among which the left arrow goes on. */
 const fromRight = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
-/** More than this is not chosen again letter by letter. */
+/** More than this is not gone over letter by letter. */
 const most = 20_000;
+/**
+ * A key pressed so many times in the box, and let go of with all held with it: the engine goes by the last key it heard
+ * of what is held, and took the press that comes after for one with Shift, which chooses all to there.
+ */
+function press(canvas, key, times, held) {
+  if (!times) return;
+  for (let n = 0; n < times; n += 1) tell(canvas, new KeyboardEvent("keydown", { key, code: key, ...held, bubbles: true, cancelable: true }));
+  tell(canvas, new KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true }));
+}
+
+const lettersIn = (words) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(words)].length;
+
+/** What is chosen in the box that has the keys once all from the caret to its end, or its start, is. */
+async function chosenTo(canvas, field, end, drawn) {
+  press(canvas, end, 1, { ctrlKey: true, shiftKey: true });
+  await drawn();
+  return chosenWords(canvas, field);
+}
+
+/**
+ * Where the caret stands in the words of the box that has the keys: what is `after` it, and whether there is `any` word in
+ * the box. `chosen`, the words chosen there, are after it where it stands before them (`leftward`). What was chosen is let go of.
+ */
+export async function caretAmong(canvas, field, drawn, chosen = "", leftward = false) {
+  const to = await chosenTo(canvas, field, "End", drawn);
+  const after = leftward ? chosen + to : chosen && to.startsWith(chosen) ? to.slice(chosen.length) : to;
+  return { after, any: Boolean(chosen || to || (await chosenTo(canvas, field, "Home", drawn))) };
+}
+
+/** An engine that has just shown its pane hears its keys within so many drawings. */
+const hearsWithin = 20;
+/**
+ * Has the caret, put by a press where it stood, or wherever the box could be pressed, stand where it did among the words
+ * (caretAmong). The place alone doesn't tell: "off", "find" and "flow" are drawn with two letters in one, and a press at
+ * the end of the two put the caret between them, so that what was typed next went in before the last letter.
+ */
+export async function caretWith(canvas, field, { after, any }, drawn) {
+  if (!any) return;
+  // Among letters written from the right an arrow goes the other way, and what is chosen is let go of at its other end.
+  const other = (key) => (key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft"), either = fromRight.test(after);
+  let shuts = either ? "ArrowRight" : "ArrowLeft", goesOn = other(shuts), before = Infinity;
+  /** What is after it now; null where the box hears no key. */
+  const look = async () => {
+    for (let drawings = 0; drawings < hearsWithin; drawings += 1) {
+      const now = await chosenTo(canvas, field, "End", drawn);
+      // Nothing, and nothing before it either: the keys aren't heard yet.
+      if (!now && !(await chosenTo(canvas, field, "Home", drawn))) continue;
+      // Chosen from the end to the start, it is let go of at the end by going back there.
+      if (now) press(canvas, shuts, 1);
+      else press(canvas, "End", 1, { ctrlKey: true, shiftKey: true });
+      await drawn();
+      return now;
+    }
+    return null;
+  };
+  for (let tries = 0; tries < 6; tries += 1) {
+    const now = await look();
+    if (now === null) return;
+    const last = lettersIn(after);
+    let off = lettersIn(now) - last, far = Math.abs(off);
+    if (now === after) {
+      if (!either || (await look()) === after) return;
+      shuts = other(shuts);
+      continue;
+    }
+    if (!off) return;
+    // Nearer from their end, it goes there first, by all to there chosen and let go of at that end: an engine takes a while
+    // over each letter it goes over.
+    if (last < far && !either) {
+      press(canvas, "End", 1, { ctrlKey: true, shiftKey: true });
+      press(canvas, other(shuts), 1);
+      await drawn();
+      [off, far] = [-last, last];
+    }
+    if (far > most) return;
+    if (far >= before) goesOn = other(goesOn);
+    before = far;
+    press(canvas, off > 0 ? goesOn : other(goesOn), far);
+    await drawn();
+  }
+}
 
 /**
  * Chooses `words` again in the box whose caret stands at the end of them where it stood; `leftward`, the caret is before
  * them. `drawn` has the engine take what it was told. What isn't found there leaves the caret as it is.
  */
 export async function chooseAgain(canvas, field, words, leftward, drawn) {
-  const letters = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(words)].length;
+  const letters = lettersIn(words);
   if (!letters || letters > most) return;
-  const press = (key, times, shiftKey) => {
-    for (let n = 0; n < times; n += 1) tell(canvas, new KeyboardEvent("keydown", { key, code: key, shiftKey, bubbles: true, cancelable: true }));
-    tell(canvas, new KeyboardEvent("keyup", { key, code: key, bubbles: true, cancelable: true }));
-  };
   const ways = [["ArrowLeft", "ArrowRight"], ["ArrowRight", "ArrowLeft"]];
   if (leftward !== fromRight.test(words)) ways.reverse();
   for (const [away, back] of ways) {
-    press(away, letters, false);
-    press(back, letters, true);
+    press(canvas, away, letters);
+    press(canvas, back, letters, { shiftKey: true });
     await drawn();
-    if (chosenWords(field) === words) return;
+    if (chosenWords(canvas, field) === words) return;
     // Not these: the caret goes back to where they were gone from.
-    press(back, 1, false);
+    press(canvas, back, 1);
     await drawn();
   }
 }

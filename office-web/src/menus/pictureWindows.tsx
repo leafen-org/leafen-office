@@ -3,7 +3,7 @@
 // from an address, handed to what the line puts it in the file with.
 import { useCallback, useState, type ReactNode } from "react";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
-import { base64Of } from "../base64";
+import { pictureBase64 } from "../base64";
 import { CameraWindow } from "../CameraWindow";
 import { OpenFile } from "../OpenFile";
 import { UrlPicture } from "../UrlPicture";
@@ -66,7 +66,7 @@ export function usePictureWindows(failed: () => void, types: string[] = pictureT
           setPicking(null);
           void fetchSignedIn(`/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`).then(async (answer) => {
             if (!answer.ok) return failed();
-            await then({ name: file.name, mime: file.mimeType, base64: await base64Of(await answer.blob()) });
+            await then({ name: file.name, mime: file.mimeType, base64: await pictureBase64(await answer.blob()) });
           }, failed);
         }} />
     );

@@ -3,18 +3,7 @@
 // engine's own web page, its pictures (written into it) taken out into files of
 // their own.
 import { randomUUID } from "@leafen/shared-web/browserCrypto";
-
-/** The bytes' CRC-32, as a zip file's entries carry it. */
-const table = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-export const crc32 = (bytes: Uint8Array): number => {
-  let c = 0xffffffff;
-  for (const byte of bytes) c = table[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
+import { crc32 } from "@leafen/shared-web/zipParts";
 
 /** A zip file of `files`, in their order, stored as they are (an EPUB's first, its type, must be). */
 export function zipOf(files: [name: string, bytes: Uint8Array][]): Uint8Array<ArrayBuffer> {
@@ -68,7 +57,7 @@ export function pageOf(html: Uint8Array, folder: string, called = "image", from 
 }
 
 export const encoded = (text: string) => new TextEncoder().encode(text);
-const escaped = (text: string) => text.replace(/[&<>"]/gu, (mark) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[mark] ?? mark);
+export const escaped = (text: string) => text.replace(/[&<>"]/gu, (mark) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[mark] ?? mark);
 
 /**
  * The name a zipped web page's page goes by inside it, made of the file's: a bracket becomes an underscore, and any

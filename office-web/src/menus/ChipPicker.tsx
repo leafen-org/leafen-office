@@ -43,7 +43,7 @@ export function ChipPicker({ kind, control, at, onPick, onClose }: {
   const [text, setText] = useState("");
   const [found, setFound] = useState<{ words: string; chips: Chip[] } | null>(null);
   const [lit, setLit] = useState(0);
-  const [where, setWhere] = useState(() => (at ? { insetInlineStart: fromStart(at.x), top: at.y } : { insetInlineStart: Math.max(16, window.innerWidth / 2 - 170), top: 160 }));
+  const [where, setWhere] = useState(() => (at ? { insetInlineStart: fromStart(at.x), top: at.y } : { insetInlineStart: Math.max(8, window.innerWidth / 2 - 170), top: 160 }));
   const field = useRef<HTMLInputElement>(null);
 
   // Under the caret, where the engine says where it is.
@@ -53,7 +53,7 @@ export function ChipPicker({ kind, control, at, onPick, onClose }: {
       const canvas = document.querySelector<HTMLCanvasElement>(".office-stage canvas")?.getBoundingClientRect();
       const x = seen?.caret && canvas ? canvas.left + seen.caret.x : at?.x;
       const top = seen?.caret && canvas ? canvas.top + seen.caret.y + seen.caret.h + 4 : at?.y;
-      if (x !== undefined && top !== undefined) setWhere({ insetInlineStart: Math.min(window.innerWidth - 356, Math.max(16, fromStart(x))), top: Math.min(window.innerHeight - 380, top) });
+      if (x !== undefined && top !== undefined) setWhere({ insetInlineStart: Math.max(8, Math.min(window.innerWidth - 356, Math.max(16, fromStart(x)))), top: Math.min(window.innerHeight - 380, top) });
     })();
   }, [control, at]);
   useEffect(() => {
@@ -97,7 +97,7 @@ export function ChipPicker({ kind, control, at, onPick, onClose }: {
         <div className="link-rows" role="listbox" id="chip-rows" aria-label={t(heads[kind])}>
           {chips.map((chip, n) => (
             <button key={`${chip.url}${n}`} id={`chip-row-${n}`} type="button" role="option" aria-selected={n === lit} className={`link-row chip-row${n === lit ? " lit" : ""}`}
-              onPointerEnter={() => setLit(n)} onClick={() => onPick(chip)}>
+              onPointerMove={() => setLit(n)} onClick={() => onPick(chip)}>
               {mark(chip)}
               <span className="chip-words">
                 <span>{marked(chip.name, text.trim())}</span>

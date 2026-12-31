@@ -1,0 +1,25 @@
+/* The box of a sheet's filter heading (FilterBox.tsx): 302 wide, its lines 32 high as a menu's. */
+.filter-box { position: fixed; z-index: 30; box-sizing: border-box; inline-size: 302px; max-inline-size: calc(100vw - 16px); max-block-size: calc(100vh - 16px); overflow-y: auto; padding-block: 8px;
+  border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 2px 8px var(--shade-30); font-size: 14px; }
+.filter-box > [role="group"] > button, .filter-fold { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 32px; padding-inline: 12px 16px; text-align: start; }
+.filter-box > [role="group"] > button:not(:disabled):hover, .filter-box > [role="group"] > button[aria-expanded="true"], .filter-fold:hover { background: var(--hover); }
+.filter-box > [role="group"] > button:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.filter-part { display: grid; gap: 8px; padding-block: 4px 8px; padding-inline: 25px; }
+.filter-part select, .filter-part input { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; block-size: 36px; padding-inline: 10px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--text); font: inherit; }
+.filter-all { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.filter-all button { color: var(--accent); }
+.filter-all button:disabled { color: var(--muted); cursor: default; }
+.filter-all span { margin-inline-start: auto; color: var(--muted); }
+.filter-search { position: relative; display: block; }
+.filter-search input { padding-inline-end: 36px; }
+.filter-search svg { position: absolute; inset-block-start: 9px; inset-inline-end: 10px; color: var(--muted); pointer-events: none; }
+.filter-values { overflow-y: auto; margin-inline: -13px -17px; }
+.filter-values > div { position: relative; }
+.filter-values [role="option"] { position: absolute; inset-inline: 0; display: flex; align-items: center; gap: 8px; box-sizing: border-box; block-size: 32px; padding-inline: 13px 8px; cursor: default; }
+.filter-values [role="option"]:hover, .filter-values:focus-visible .on { background: var(--hover); }
+.filter-words { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-nothing { margin: 0; color: var(--muted); font-size: 12px; }
+.filter-foot { display: flex; justify-content: flex-end; gap: 8px; padding-block-start: 8px; padding-inline: 16px; }
+/* A colour's dot before its name, in a list of colours. */
+.menu-dot { display: block; box-sizing: border-box; inline-size: 16px; block-size: 16px; border: 1px solid var(--line); border-radius: 50%; }

@@ -66,6 +66,9 @@ function inEngine({ canvas, x, y }, { window: [width] }) {
   return { on, scale, x: (x - on.x) / scale, y: (y - on.y) / scale };
 }
 
+/** How far beside what is chosen a press may still be on it, in heights of its line. */
+const beside = 1;
+
 /** Whether a place of a document, as its layout tells it, is in the engine's view. */
 function isSeen(place, { canvasRect, pages, pageIndexes }, sizes) {
   const on = pages[pageIndexes.indexOf(place?.page)];
@@ -85,6 +88,29 @@ const inDocument = {
     if (anchor.path.length !== focus.path.length || !anchor.path.slice(0, -1).every((step, n) => step === focus.path[n])) return null;
     const [start, end] = [anchor, focus].map(this.place).sort(order);
     return { start, end, text, again: [["select.range", { anchor, focus }]] };
+  },
+  /**
+   * Whether a press at a place is where words stand, as the document shows now: between their first line and their last, and
+   * there not before the first nor past the last. Asked ahead of any press, it is told with no answer waited for; what of it
+   * is beside the words the engine says once it is asked (caretAt).
+   */
+  async standsAt(control, { start, end }) {
+    const at = [start, end].map(({ path, off, story }) => ({ path, off, story }));
+    const [seen, { places: [first, last] }] = await Promise.all([control.uiInspect(), control.ask("document.layout", { at })]);
+    const lineOf = (place, without) => {
+      const page = seen.pages[seen.pageIndexes.indexOf(place?.page)];
+      // On a page that isn't shown, it is over the first that is, or under the last.
+      if (!page) return { x: without, top: without, foot: without, h: 0 };
+      const scale = page[2] / place.pageWidth, top = page[1] + place.y * scale, h = place.h * scale;
+      return { x: page[0] + place.x * scale, top, foot: top + h, h };
+    };
+    if (!first || !last) return null;
+    const [from, to] = [lineOf(first, -Infinity), lineOf(last, Infinity)];
+    return (canvas, { clientX, clientY }) => {
+      const { x, y } = inEngine({ canvas, x: clientX, y: clientY }, seen);
+      if (y < from.top - 2 || y > to.foot + 2 || (seen.canvasRect && !inside(seen.canvasRect, x, y))) return false;
+      return (y > from.foot || x >= from.x - from.h * beside) && (y < to.top || x <= to.x + to.h * beside);
+    };
   },
   /** From where to where the document shows on the page, down it, and what stands there now. */
   async view(control, canvas) {
@@ -154,6 +180,20 @@ const onSlide = {
     if (!text || text.notes || same(text.anchor, text.caret) || ui.dialog || ui.showing || ui.tool?.kind !== "select" || target?.kind !== "slides") return null;
     const [anchor, caret] = [text.anchor, text.caret].map((at) => this.place(text, at));
     return { start: [anchor, caret].sort(order)[0], end: [anchor, caret].sort(order)[1], slide, again: this.choose(anchor, caret) };
+  },
+  /** Whether a press at a place is on the box the words are in, as the slide shows now (as inDocument has it). */
+  async standsAt(control, { start: { shape } }) {
+    const [seen, { shapes }] = await Promise.all([control.uiInspect(), control.ask("slide.inspect", {})]);
+    const boxOf = (all) => all.flatMap((one) => (one.id === shape ? [one] : boxOf(one.children ?? [])));
+    const [box] = boxOf(shapes), { slideRect, canvasScale } = seen;
+    if (!box || !slideRect) return null;
+    const [left, top, width, height] = box.box, middle = [left + width / 2, top + height / 2], turn = ((box.rotation ?? 0) * Math.PI) / 180;
+    // Turned, it is in the box around it.
+    const [w, h] = [Math.abs(width * Math.cos(turn)) + Math.abs(height * Math.sin(turn)), Math.abs(width * Math.sin(turn)) + Math.abs(height * Math.cos(turn))];
+    return (canvas, { clientX, clientY }) => {
+      const { x, y } = inEngine({ canvas, x: clientX, y: clientY }, seen);
+      return inside([slideRect[0] + (middle[0] - w / 2) * canvasScale, slideRect[1] + (middle[1] - h / 2) * canvasScale, w * canvasScale, h * canvasScale], x, y);
+    };
   },
   async caretAt(control, there, words) {
     const seen = await control.uiInspect(), { x, y, scale } = inEngine(there, seen), { canvasRect, slideRect, canvasScale } = seen;

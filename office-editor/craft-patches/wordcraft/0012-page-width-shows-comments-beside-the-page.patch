@@ -1,8 +1,8 @@
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 3f37aac..1bf63e8 100644
+index 01ae773..5ad438c 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
-@@ -722,14 +722,19 @@ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
+@@ -777,14 +777,19 @@ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
      if (state.zoom * 100.0).round() != (session_zoom * 100.0).round() {
          state.zoom = session_zoom;
      }
@@ -27,7 +27,7 @@ index 3f37aac..1bf63e8 100644
  fn top_kept(shown: &ShownPages) -> Option<GoTo> {
      let top = pos2(shown.view.center().x, shown.view.min.y);
      // Of pages side by side the first: the others may go to rows below it at the new size.
-@@ -856,9 +861,11 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -911,9 +916,11 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
      // pages took it.
      let laid_before = app.session.layout();
      let mut state = std::mem::take(&mut app.canvas.view);
@@ -42,10 +42,10 @@ index 3f37aac..1bf63e8 100644
      }
      let before = (state.zoom, state.fit);
 diff --git a/crates/ui-egui/src/canvas/tests/zoom.rs b/crates/ui-egui/src/canvas/tests/zoom.rs
-index bdf1074..c91770f 100644
+index 16a2daf..cd6a303 100644
 --- a/crates/ui-egui/src/canvas/tests/zoom.rs
 +++ b/crates/ui-egui/src/canvas/tests/zoom.rs
-@@ -63,3 +63,22 @@ fn a_command_zoom_keeps_what_is_at_the_top() {
+@@ -64,3 +64,22 @@ fn a_command_zoom_keeps_what_is_at_the_top() {
          assert!(after.0 == before.0 && (after.1 - before.1).abs() < 1.0, "{percent} %: {before:?} then {after:?}");
      }
  }

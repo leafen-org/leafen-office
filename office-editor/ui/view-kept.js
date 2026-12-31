@@ -8,11 +8,15 @@
 // which the browser shows the end. The engine has nothing to bring into view then, and the page is where it was to the
 // pixel, whatever the person scrolls meanwhile. How far, the caret's place tells, which is asked for first: it needn't be
 // exact, as long as the caret comes into view and the document isn't scrolled past its ends.
+//
+// Who reads where something stands in the view, to scroll to it or press it there, does that between two such questions
+// (`inPlace`): with one of them in the middle of it, the comment gone back to for the next letter (written-beside.js) was
+// scrolled past and the document pressed instead, and what was typed on was written over the words it is on.
 import { drawAtOnce, takenByEngine } from "./late-keys.js";
 
-/** What only asks something, hands it a font, or says how its marks are drawn. */
+/** What only asks something, hands it a font or takes one away, or says how its marks are drawn. */
 const asks = new Set(["arrange.selectionPane", "developer.control", "edit.undoHistory", "equation.get", "fields.selected", "font.add", "font.list",
-  "font.missing", "layout.section", "link.targets", "list.get", "outline.state", "references.sources", "review.changes", "review.comments",
+  "font.missing", "font.remove", "layout.section", "link.targets", "list.get", "outline.state", "references.sources", "review.changes", "review.comments",
   "review.suggestions", "review.trackingOptions", "review.wordCount", "styles.inspect", "styles.list"]);
 const onlyAsks = (name, given) => asks.has(name) || (name === "table.properties" && !Object.keys(given ?? {}).length);
 /** What the engine brings nothing into view with; and of these, what leaves everything where it is. */
@@ -72,8 +76,8 @@ const drawing = () => new Promise((done) => requestAnimationFrame(done));
 
 /**
  * Has the word processor leave its view where it is as it is asked something: `control` is its own, once it says it is
- * ready. Answers what has it do so with all that `work` gives it at once: what is done elsewhere than where the caret is,
- * and puts it back.
+ * ready. Puts on it what has it do so with all that `work` gives it at once (`still`): what is done elsewhere than where
+ * the caret is, and puts it back; and what has `work` the view to itself (`inPlace`), by the engine's own calls it is given.
  *
  * It goes over what gives the document its keys back after a press beside its words (keys-after-press.js), and so comes
  * after it: where the caret is, that one tells only once the document has the keys. The other way round, a question asked
@@ -83,10 +87,21 @@ const drawing = () => new Promise((done) => requestAnimationFrame(done));
 export function keepView(control) {
   const own = { execute: control.execute, request: control.request };
   const give = (way, what) => own[way].apply(control, what);
+  /** The engine's own calls, for whoever has the view to itself: none of them waits here. */
+  const engine = { execute: (...what) => give("execute", what), request: (...what) => give("request", what), uiInspect: () => uiInspect.call(control) };
   // Whether the caret may be out of view: once the person has scrolled, or pressed at the view's edge, till it is seen in it.
   let away = false;
   // The view on the page, as it was seen last.
   let rect = null;
+  // Told whoever asks: it is another as a pane opens beside the document, or its cards, and a press on the bar at its end was none at its edge.
+  const { uiInspect } = control;
+  control.uiInspect = async () => {
+    // Between a question's two scrolls nothing stands where it is told to.
+    if (scrolling) await before;
+    const seen = await uiInspect.call(control);
+    rect = seen.canvasRect ?? null;
+    return seen;
+  };
   // Whether the pointer is over the document, and a button of it held.
   let over = false, held = false;
   // How often anything came that moves the caret or the view otherwise; how often it had as the engine had to draw; and, with when and how far away it was, as the caret's place was asked last.
@@ -95,6 +110,8 @@ export function keepView(control) {
   let scrolls = [];
   // Whether what is given now is to leave the view; what waits for the caret's place, and the questions before it; and whether what is given now goes with it, or with a command just given.
   let stays = false, waiting = null, before = Promise.resolve(), joins = false, commanded = false;
+  // Whether a question is between its two scrolls; and whether someone has the view to itself.
+  let scrolling = false, taken = false;
   const forNow = (over) => void setTimeout(over);
 
   const its = ({ target }) => target instanceof Element && takenByEngine(target);
@@ -153,7 +170,6 @@ export function keepView(control) {
       const moment = performance.now();
       const [seen, laid, view] = await Promise.all([control.uiInspect(), give("execute", ["document.layout"]), give("execute", ["view.state"])]);
       if (at !== acts) continue;
-      rect = seen.canvasRect ?? null;
       const scrolled = scrolledSince(moment), by = caretAway(seen, laid, view, scrolled);
       known = { acts: at, moment, by };
       if (by && (by.x === null || by.y === null)) {
@@ -208,16 +224,28 @@ export function keepView(control) {
     if (!calls.every(({ what: [name, given] }) => name !== "font.add" && (onlyAsks(name, given) || movesNothing.test(name)))) acts += 1;
   };
   const waits = async () => {
-    const mine = { calls: [], late: setTimeout(() => mine === waiting && giveWaiting(), most) };
+    const mine = { calls: [] };
+    const late = () => {
+      if (mine !== waiting) return;
+      if (!taken || document.hidden) giveWaiting();
+      else mine.late = setTimeout(late, most);
+    };
+    mine.late = setTimeout(late, most);
     waiting = mine;
-    await before;
-    const by = await look(() => mine === waiting).catch(() => null);
+    let by = null;
+    // Looked at once more where someone had the view meanwhile.
+    for (let turn = null; turn !== before && mine === waiting;) {
+      turn = before;
+      await turn;
+      by = await look(() => mine === waiting).catch(() => null);
+    }
     if (mine !== waiting) return;
     // A pointer dragged out of the document is still the engine's.
     if (!by || document.hidden || !(by.x || by.y) || (held && !over)) return giveWaiting();
     clearTimeout(mine.late);
     waiting = null;
-    before = giveInView(mine.calls, by).catch(() => undefined);
+    scrolling = true;
+    before = giveInView(mine.calls, by).catch(() => undefined).then(() => void (scrolling = false));
   };
   /** Has a call wait, with those given at the same moment, which are asked of the same document. */
   const wait = (way, what) => new Promise((done, failed) => {
@@ -243,7 +271,7 @@ export function keepView(control) {
       return give(way, what);
     };
   }
-  return (work) => {
+  control.still = (work) => {
     const was = stays;
     stays = true;
     try {
@@ -251,5 +279,18 @@ export function keepView(control) {
     } finally {
       stays = was;
     }
+  };
+  control.inPlace = (work) => {
+    const done = before.then(() => {
+      taken = true;
+      return work(engine);
+    });
+    before = done.catch(() => undefined).then(() => {
+      taken = false;
+      // The view, and the caret in it, may be elsewhere since.
+      away = true;
+      acts += 1;
+    });
+    return done;
   };
 }

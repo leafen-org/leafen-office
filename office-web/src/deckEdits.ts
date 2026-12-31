@@ -31,7 +31,15 @@ function wordsIn(xml: string, slide: number): Words[] {
   });
 }
 
-async function held(bytes: Uint8Array): Promise<{ words: Words[]; slides: Slide[] }> {
+type Held = { words: Words[]; slides: Slide[] };
+/** The versions read, for as long as their bytes are held: one is gone through for the slide looked at, and for what changed in it. */
+const read = new WeakMap<Uint8Array, Promise<Held>>();
+function held(bytes: Uint8Array): Promise<Held> {
+  const known = read.get(bytes) ?? holding(bytes);
+  read.set(bytes, known);
+  return known;
+}
+async function holding(bytes: Uint8Array): Promise<Held> {
   const [parts, notes] = await Promise.all([slideParts(bytes), slideNotes(bytes)]);
   const words = parts.map(({ xml }, slide) => wordsIn(xml, slide));
   return { words: words.flat(), slides: parts.map(({ look }, at) => ({ look, notes: notes[at], words: [...words[at].map(({ text }) => text), ...notes[at]].join("\n").trim() })) };
@@ -64,6 +72,14 @@ function slidesPaired(before: Slide[], now: Slide[]): number[] {
   }
   settle();
   return pairs;
+}
+
+/** A slide looked at, from 0: of the version it was looked at in, or, with none, of what the editor has. */
+export type Looked = { at: number; bytes?: Uint8Array };
+/** Which slide of a version it is, however many come before it there; the first where the version hasn't it. */
+export async function slideIn(now: Uint8Array, { at, bytes }: Looked): Promise<number> {
+  const [next, old] = await Promise.all([held(now), bytes && held(bytes)]);
+  return old ? Math.max(0, slidesPaired(old.slides, next.slides).indexOf(at)) : at < next.slides.length ? at : 0;
 }
 
 /** What changed in the version `now` against the one before it. */

@@ -67,6 +67,7 @@
   --preview-ink: #e8eaed;
   --preview-line: rgba(255, 255, 255, 0.3);
   --paper-ink: #1f1f1f;
+  --paper-danger: #b3261e;
   --preview-panel: rgba(255, 255, 255, 0.06);
   --print-ground: #d9d9d9;
   --print-band: #474747;
@@ -187,6 +188,7 @@
   --preview-ink: #e8eaed;
   --preview-line: rgba(255, 255, 255, 0.3);
   --paper-ink: #1f1f1f;
+  --paper-danger: #b3261e;
   --preview-panel: rgba(255, 255, 255, 0.06);
   --print-ground: #d9d9d9;
   --print-band: #474747;
@@ -263,7 +265,13 @@
   --approval-band-ink: #d3e3fd;
   --nav-current: #004a77;
   --chip-on: #0842a0;
+  --danger: #ef8078;
   --on-accent: #062e6f;
+  --ok: #4fb27a;
+  --good-soft: #1b4a2b;
+  --good-ink: #7ed998;
+  --bad-soft: #5c1f1b;
+  --bad-ink: #f2b8b5;
   --print-ground: #2b2c2e;
   --print-band: #202124;
   --print-band-over: #3c4043;

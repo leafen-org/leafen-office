@@ -15,6 +15,8 @@ type Part = { name: string; method: number; sum: number; packed: number; size: n
 const most = 16 << 20;
 /** What says when the file was last saved, and by whom, changes with every save: what else is in it is kept so. */
 const properties = "docProps/core.xml";
+/** Which comments a document's file has goes by what its words have them on (the package's loose-comments.js): these are as they became only while those are as they were. */
+const comments = /^word\/comments\w*\.xml$/u, commented = /^word\/(?:document|footnotes|endnotes|header\d*|footer\d*)\.xml$/u;
 
 function partsOf(bytes: Uint8Array): Map<string, Part> | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), letters = new TextDecoder();
@@ -47,9 +49,10 @@ export function keptAs(now: Uint8Array, before: Uint8Array, kept: Uint8Array): U
   const [is, was, became] = [partsOf(now), partsOf(before), partsOf(kept)];
   if (!is || !was || !became) return null;
   const same = (one?: Part, other?: Part) => Boolean(one && other && one.sum === other.sum && one.size === other.size);
+  const words = [...is.values()].every((part) => !commented.test(part.name) || same(part, was.get(part.name)));
   const chosen: [Uint8Array, Part][] = [...is.values()].map((part) => {
-    const then = became.get(part.name);
-    return then && (part.name === properties || same(part, was.get(part.name))) ? [kept, then] : [now, part];
+    const then = became.get(part.name), stays = same(part, was.get(part.name)) && (words || !comments.test(part.name));
+    return then && (part.name === properties || stays) ? [kept, then] : [now, part];
   });
   // What the engine never writes, put back as it was.
   for (const part of became.values()) if (!is.has(part.name) && !was.has(part.name)) chosen.push([kept, part]);

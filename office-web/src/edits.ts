@@ -2,7 +2,7 @@
 // show on the newer one: words of a text put in and taken out, by whole
 // paragraphs first and then inside those that stayed.
 
-import { boxesMoved, onlyOnes } from "./tableMatch";
+import { boxesMoved, onlyOnes, tablesPaired, type TablePair } from "./tableMatch";
 
 /** A piece of a text: the same in both, put in, or taken out. */
 export type Piece = { how: "same" | "added" | "removed"; text: string };
@@ -93,14 +93,17 @@ export type Edit = { to: number; pieces: Piece[]; gone?: boolean; after?: boolea
 /**
  * What box each paragraph of the two versions is in, as the file holds it: "" for the body, else the table's cell or
  * the slide's shape, by "table:row:cell" (tableMatch.ts). What changed in a box is told in it — one paragraph is never taken as another's of another box,
- * nor one gone put in another box than its own where that box is still there.
+ * nor one gone put in another box than its own where that box is still there. With `tables`, which each is in the newer
+ * version, all the boxes are tables' cells: words are the same as others only in the cell they were in, however many
+ * cells hold them.
  */
-export type Boxes = { before: string[]; now: string[] };
+export type Boxes = { before: string[]; now: string[]; tables?: Map<string, TablePair | null> };
 
 /** What changed between two versions' paragraphs, in the newer one's order. */
 export function editsOf(before: string[], now: string[], boxes?: Boxes): Edit[] {
   // A row taken out of a table moves every one under it up: the boxes of the version before are told where they are now.
-  const were = boxes && boxesMoved({ texts: before, boxes: boxes.before }, { texts: now, boxes: boxes.now });
+  const tables = boxes && (boxes.tables ?? tablesPaired({ texts: before, boxes: boxes.before }, { texts: now, boxes: boxes.now }));
+  const were = boxes && boxesMoved(boxes.before, tables!);
   const boxBefore = (from: number) => were?.[from] ?? "";
   const boxNow = (to: number) => boxes?.now[to] ?? "";
   // Where each box's paragraphs are in the newer version, to put one gone of it in it.
@@ -153,7 +156,8 @@ export function editsOf(before: string[], now: string[], boxes?: Boxes): Edit[] 
     gone = [];
     came = [];
   };
-  for (const { how, from, to } of steps(before, now, (a, b) => a === b)) {
+  const inBox = (texts: string[], box: (at: number) => string) => (boxes?.tables ? texts.map((text, at) => (box(at) ? `${box(at)}\n${text}` : text)) : texts);
+  for (const { how, from, to } of steps(inBox(before, boxBefore), inBox(now, boxNow), (a, b) => a === b)) {
     if (how === "removed") gone.push(from);
     else if (how === "added") came.push(to);
     else settle(to);

@@ -5,12 +5,12 @@ import type { HeldKeys, Kept, Pressed, Taken } from "@leafen/shared-web/keptKeys
 import { inPageField } from "@leafen/shared-web/pageField";
 import type { Studio } from "./hangul";
 import { keysToDocument } from "./keysBack";
-import { earlyKeys } from "./menus/earlyKeys";
+import { earlyKeys, keysBy } from "./menus/earlyKeys";
 import { hangulMenus } from "./menus/hangul";
 import { typedAhead } from "./typedAhead";
 
 /** Whether the Hangul editor will answer a shortcut pressed before it is there: its menus list the studio's own, those of both formats. */
-export const answered = earlyKeys(() => hangulMenus({ korean: true, hwpx: true }));
+export const answered = earlyKeys(keysBy(() => hangulMenus({ korean: true, hwpx: true })));
 
 type Takes = (kept: Pressed[], rests: () => Promise<void>) => Promise<Taken>;
 

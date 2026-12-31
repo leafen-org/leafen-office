@@ -1,7 +1,7 @@
 // Tools › Spelling and grammar check of a document, a card over its top right: what may be wrong, chosen in the document,
 // and what it may be instead, with Ignore and Accept; the one before it and the one after; and a list of what is done to
 // every one of the word. Where there is nothing it says so, and what it checks. Its look is the suggested edits' box's
-// (reading-review.css), its steps spelling.ts's.
+// (reading-review.css), its steps spelling.ts's. A word pressed in the document has a box of its own (links/spelled.ts).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon, CaretUpIcon, CloseIcon, MoreVerticalIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "../i18n";

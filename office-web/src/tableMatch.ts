@@ -7,8 +7,12 @@
 // by their cells. A few cells are taken to have changed where they are rather
 // than to have moved: nothing that changed goes unmarked for a guess.
 
+import type { NumberFormat } from "./numberFormats";
+
 /** What cells hold, by "row,column" from zero (cellValues.ts). */
 type Cells = Map<string, string>;
+/** The format each cell with a number shows it in, the same way, of the two versions; and what a number is shown as in one. */
+type Formats = { before: Map<string, NumberFormat>; now: Map<string, NumberFormat>; said: (value: string, format: NumberFormat) => string };
 /** A row or a column: its cells' places along it in order, and what each holds, by number. */
 type Line = { places: number[]; values: number[] };
 type Differ = (one: Line, other: Line) => number;
@@ -161,34 +165,82 @@ function least(old: Line[], next: Line[], differ: Differ, open: boolean): number
   return found;
 }
 
-/** Where each column and each row of the version before is in the one after it, or -1; the columns first, and the rows by them. */
-function linesPaired(before: Cells, now: Cells): { rows: number[]; columns: number[] } {
+/**
+ * Where each column and each row of the version before is in the one after it, or -1; the columns first, and the rows by
+ * them. `open` for a sheet, whose last rows are emptied where they are and not taken out of it, as a table's are.
+ */
+function linesPaired(before: Cells, now: Cells, open = true): { rows: number[]; columns: number[] } {
   const numbers = new Map<string, number>();
   const number = (value: string) => numbers.get(value) ?? (numbers.set(value, numbers.size), numbers.size - 1);
-  const columns = paired(sorted(linesOf(before, 1, number)), sorted(linesOf(now, 1, number)), byValues);
+  const columns = paired(sorted(linesOf(before, 1, number)), sorted(linesOf(now, 1, number)), byValues, open);
   const across = moved(before, (row, column) => [row, columns[column]]);
-  const rows = paired(linesOf(across, 0, number), linesOf(now, 0, number), byPlace);
+  const rows = paired(linesOf(across, 0, number), linesOf(now, 0, number), byPlace, open);
   return { rows, columns };
 }
 
-/** The cells of a sheet that hold another thing than in the version before, by "row,column", with what each held: "" for one new, or in a row or column put in. */
-export function cellsChanged(before: Cells, now: Cells): Cells {
+/**
+ * The cells of a sheet that hold another thing than in the version before, by "row,column", with what each held: "" for
+ * one new, or in a row or column put in. With `formats`, also those that show the number they held in another format,
+ * which may read as another thing ("0.15" and "15%"); a number held is told as it was shown.
+ */
+export function cellsChanged(before: Cells, now: Cells, formats?: Formats): Cells {
   const inPlace = changes(before, now);
   // Fewer than a run put in or taken out could account for.
-  if (inPlace.size <= RUN) return inPlace;
+  if (inPlace.size <= RUN) return formats ? shownElse(inPlace, before, formats.before, formats) : inPlace;
   const { rows, columns } = linesPaired(before, now);
-  return changes(moved(before, (row, column) => [rows[row] ?? row, columns[column] ?? column]), now);
+  const place = (row: number, column: number): [number, number] => [rows[row] ?? row, columns[column] ?? column];
+  const there = moved(before, place);
+  const changed = changes(there, now);
+  for (const at of emptyPutIn(now, rows, 0)) changed.set(at, "");
+  for (const at of emptyPutIn(now, columns, 1)) changed.set(at, "");
+  return formats ? shownElse(changed, there, moved(formats.before, place), formats) : changed;
+}
+
+/** The most cells marked of what was put in with nothing in it: past it a line moved far down would have all the sheet above it marked. */
+const MOST_EMPTY = 100_000;
+
+/**
+ * The cells of the rows, or of the columns, put in with nothing in them: they hold no more than the place did in the
+ * version before, but what was there has moved on. As far as the nearest with cells on either side goes; those past the
+ * last that was there moved nothing.
+ */
+function emptyPutIn(now: Cells, to: number[], across: 0 | 1): string[] {
+  const [lines, were] = [linesOf(now, across, () => 0), new Set(to)];
+  let last = lines.length - 1;
+  while (last >= 0 && !(lines[last].places.length && were.has(last))) last--;
+  const cells: string[] = [];
+  for (let next = 0, before = -1; next <= last; next++) {
+    if (!lines[next].places.length) continue;
+    const places = new Set([...(lines[before]?.places ?? []), ...lines[next].places]);
+    for (let line = before + 1; line < next; line++) {
+      if (were.has(line)) continue;
+      if (cells.length + places.size > MOST_EMPTY) return [];
+      for (const place of places) cells.push(across ? `${place},${line}` : `${line},${place}`);
+    }
+    before = next;
+  }
+  return cells;
+}
+
+/** The cells changed, and those whose number is shown in another format than it was: by the version before's cells and their formats, where they are now. */
+function shownElse(changed: Cells, before: Cells, were: Map<string, NumberFormat>, { now, said }: Formats): Cells {
+  for (const [at, format] of now) if (!changed.has(at) && (were.get(at) ?? format).spelled !== format.spelled) changed.set(at, before.get(at) ?? "");
+  for (const [at, value] of changed) {
+    const format = value ? were.get(at) : undefined;
+    if (format) changed.set(at, said(value, format));
+  }
+  return changed;
 }
 
 /** A version's paragraphs, with the box each is in: "table:row:cell", or "" for one in none. */
 type Boxed = { texts: string[]; boxes: string[] };
 
-/**
- * The boxes of the version before by what they are in the one after it: a table's rows and columns put in or taken out
- * between the two are paired as a sheet's are, and one no longer there is told by a name of none.
- */
-export function boxesMoved(before: Boxed, now: Boxed): string[] {
-  const tables = [before, now].map(({ texts, boxes }) => {
+/** Which table of the version after it a table is, and where each of its rows and columns is there, or -1 for one taken out. */
+export type TablePair = { to: string; rows: number[]; columns: number[] };
+
+/** Each table of the version before in the one after it, by its name; null for one no longer there. */
+export function tablesPaired(before: Boxed, now: Boxed): Map<string, TablePair | null> {
+  const [old, next] = [before, now].map(({ texts, boxes }) => {
     const all = new Map<string, Cells>();
     // Every table's rows in the document's order, to tell which table is which by them.
     const every: Cells = new Map();
@@ -204,32 +256,38 @@ export function boxesMoved(before: Boxed, now: Boxed): string[] {
     });
     return { all, every, rows };
   });
-  const [old, next] = tables;
-  if (!old.all.size || !next.all.size) return before.boxes;
+  if (!old.all.size) return new Map();
   // Each table is the one most of its rows are in.
   const votes = new Map<string, Map<string, number>>();
-  linesPaired(old.every, next.every).rows.forEach((to, at) => {
+  linesPaired(old.every, next.every, false).rows.forEach((to, at) => {
     const [from, there] = [old.rows[at]?.table, next.rows[to]?.table];
     if (from === undefined || there === undefined) return;
     const one = votes.get(from) ?? votes.set(from, new Map()).get(from)!;
     one.set(there, (one.get(there) ?? 0) + 1);
   });
-  const pairs = new Map([...old.all].map(([table, cells]) => {
+  return new Map([...old.all].map(([table, cells]) => {
     const to = [...(votes.get(table) ?? [])].sort((one, other) => other[1] - one[1])[0]?.[0];
-    return [table, to === undefined ? null : { to, ...linesPaired(cells, next.all.get(to)!) }];
+    return [table, to === undefined ? null : { to, ...linesPaired(cells, next.all.get(to)!, false) }];
   }));
-  return before.boxes.map((box) => {
+}
+
+/**
+ * The boxes of the version before by what they are in the one after it: a table's rows and columns put in or taken out
+ * between the two are paired as a sheet's are, and one no longer there is told by a name of none.
+ */
+export function boxesMoved(boxes: string[], tables: Map<string, TablePair | null>): string[] {
+  return boxes.map((box) => {
     if (!box) return "";
     const [table, row, column] = box.split(":");
-    const pair = pairs.get(table);
+    const pair = tables.get(table);
     const [there, across] = [pair?.rows[Number(row)] ?? -1, pair?.columns[Number(column)] ?? -1];
     return pair && there >= 0 && across >= 0 ? `${pair.to}:${there}:${across}` : `gone ${box}`;
   });
 }
 
 /** The cells where the rows and columns they were in are now; those of one taken out are gone. */
-function moved(cells: Cells, to: (row: number, column: number) => [number, number]): Cells {
-  const out: Cells = new Map();
+function moved<Held>(cells: Map<string, Held>, to: (row: number, column: number) => [number, number]): Map<string, Held> {
+  const out = new Map<string, Held>();
   for (const [at, value] of cells) {
     const [row, column] = to(...(at.split(",").map(Number) as [number, number]));
     if (row >= 0 && column >= 0) out.set(`${row},${column}`, value);

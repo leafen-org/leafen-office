@@ -1,7 +1,8 @@
 // The lines of an open menu and those under them: one menu's look and its
 // keys — arrows between lines, into and out of one under another, Escape,
 // and the first letter of a line.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Apart } from "@leafen/shared-web/boxFault";
 import { CheckIcon } from "@leafen/shared-web/icons";
 import { aheadKey, backKey, sidesOf } from "@leafen/shared-web/readingSides";
 import { t, type MessageKey } from "../i18n";
@@ -12,7 +13,10 @@ import { shownKeys } from "./keys";
 import { SizeGrid } from "./SizeGrid";
 import { linesOf, type Do, type Here, type Line, type Page } from "./types";
 
-export function Lines({ lines, here, page, at, label, pictures, looks, quiet, still, endChecks, dropped, fitted, onDo, onClose, onOut }: {
+/** An open menu's lines, apart from the bar or the page it opens over: one that can't be drawn closes alone. */
+export const Lines = (its: ComponentProps<typeof OpenLines>) => <Apart onClose={its.onClose}><OpenLines {...its} /></Apart>;
+
+function OpenLines({ lines, here, page, at, label, pictures, looks, quiet, still, endChecks, dropped, raised, fitted, onDo, onClose, onOut }: {
   lines: Line[];
   here: Here;
   page: Page;
@@ -44,6 +48,8 @@ export function Lines({ lines, here, page, at, label, pictures, looks, quiet, st
    * room and scrolled within, never over the bar it came from.
    */
   dropped?: true;
+  /** Opened over a button at the window's foot (ShowBar.tsx): it stays over it, scrolled within, with the keys on the line that is on. */
+  raised?: true;
   /** A list as wide as its words, as the zoom's: opened beside a line (its `fitted`) or under a button of the toolbar. */
   fitted?: true;
   onDo: (act: Do) => void;
@@ -69,11 +75,16 @@ export function Lines({ lines, here, page, at, label, pictures, looks, quiet, st
       : at.start + width <= room ? at.start : at.beside - width >= 8 ? at.beside - width : room - width;
     // One opened at the pointer ends at it where it has no room under it.
     const flipped = at.beside === undefined && at.top + height > window.innerHeight - 8 ? at.top - height : at.top;
+    if (raised) return setPlace({ insetInlineStart: Math.max(8, start), top: Math.max(8, at.top - height), maxHeight: at.top - 8 });
     setPlace(dropped
       ? { insetInlineStart: Math.max(8, start), top: at.top, maxHeight: Math.max(120, window.innerHeight - at.top - 22) }
       : { insetInlineStart: Math.max(8, start), top: Math.max(8, Math.min(flipped, window.innerHeight - height - 8)) });
-  }, [at.start, at.top, at.beside, at.end, dropped, lines.length]);
-  useEffect(() => (quiet ? box.current?.focus({ preventScroll: true }) : focusOn(box.current, 0)), [quiet]);
+  }, [at.start, at.top, at.beside, at.end, dropped, raised, lines.length]);
+  useEffect(() => {
+    if (quiet) return box.current?.focus({ preventScroll: true });
+    focusOn(box.current, raised ? buttons(box.current).findIndex((one) => one.ariaChecked === "true") : 0);
+    if (raised) document.activeElement?.scrollIntoView({ block: "center" });
+  }, [quiet, raised]);
   // A line with the keys that turns grey while the menu is open would leave it with none, not even for Escape: the next one has them.
   useLayoutEffect(() => {
     const on = document.activeElement;
@@ -107,9 +118,9 @@ export function Lines({ lines, here, page, at, label, pictures, looks, quiet, st
           if (line === "line") return <div key={n} className="menu-line" role="separator" />;
           if (line.grid) return <SizeGrid key={n} onPick={(rows, columns) => onDo(line.grid!(rows, columns))} />;
           if (line.colour) {
-            const { none, noneLast, current, theme, gradient, pick } = line.colour;
+            const { none, noneLast, current, theme, gradient, gradientOff, pick } = line.colour;
             return <Colours key={n} none={none} noneLast={noneLast} current={current?.(here)} theme={theme}
-              gradient={gradient && ((chosen) => onDo(gradient(chosen)))} onPick={(colour) => onDo(pick(colour))} />;
+              gradient={gradient && ((chosen) => onDo(gradient(chosen)))} gradientOff={gradientOff?.(here)} onPick={(colour) => onDo(pick(colour))} />;
           }
           if (line.icons) {
             return (
@@ -159,7 +170,9 @@ export function Lines({ lines, here, page, at, label, pictures, looks, quiet, st
                 else setOpen(null);
               }}
               onClick={(event) => (line.do ? onDo(line.do) : line.sub && opens(n, event.currentTarget))}>
-              <span className={`menu-check${line.mark ? " marked" : ""}`}>{line.mark ? <ToolMark name={line.mark} size={18} /> : on ? <CheckIcon size={16} /> : pictures?.[line.label]}</span>
+              <span className={`menu-check${line.mark ? " marked" : ""}`}>
+                {line.mark ? <ToolMark name={line.mark} size={18} /> : line.dot ? <i className="menu-dot" style={{ background: `#${line.dot}` }} /> : on ? <CheckIcon size={16} /> : pictures?.[line.label]}
+              </span>
               <span className="menu-label" style={looks?.[line.label] ?? line.look}>
                 {boldIn(line.textAt?.(here, page) ?? line.text ?? t(line.label), line.strong?.(here))}
                 {(why ?? line.note) && <span className="menu-note">{t((why ?? line.note)!)}</span>}

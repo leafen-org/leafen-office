@@ -10,11 +10,11 @@
   .share-split > .pill:first-child { justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 20px; }
 }
 .share-dot { position: absolute; top: 2px; inset-inline-end: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--share); }
-.outside-mark { position: relative; display: inline-flex; flex: none; }
+.outside-mark { display: inline-flex; flex: none; }
 .outside-mark > button { padding: 1px 8px; border-radius: 4px; background: var(--amber-soft); color: var(--amber-ink); font-size: 12px; font-weight: 500; }
 .outside-away { position: fixed; inset: 0; z-index: 20; }
 .outside-said {
-  position: absolute; z-index: 21; top: calc(100% + 8px); inset-inline-start: 0; display: grid; gap: 8px; justify-items: start; width: 320px; padding: 16px; border-radius: 8px;
+  position: fixed; z-index: 21; display: grid; gap: 8px; justify-items: start; width: 320px; max-width: calc(100vw - 16px); padding: 16px; border-radius: 8px;
   background: var(--panel, var(--bg)); box-shadow: 0 2px 6px var(--scrim); font-size: 14px; line-height: 20px;
 }
 .outside-said .link-button { justify-self: end; color: var(--accent); font-weight: 500; }

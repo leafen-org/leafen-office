@@ -21,7 +21,7 @@ export type LinkPlace = { insetInlineStart: number } & ({ top: number } | { bott
  * where the window has no room under it and has over it; whole in the window either way.
  */
 function placed(left: number, before: number, head: number, foot: number, gap: number): LinkPlace {
-  const insetInlineStart = Math.min(window.innerWidth - WIDE - EDGE, Math.max(EDGE, fromStart(left) - before));
+  const insetInlineStart = Math.max(EDGE / 2, Math.min(window.innerWidth - WIDE - EDGE, Math.max(EDGE, fromStart(left) - before)));
   const room = window.innerHeight - EDGE / 2;
   if (foot + gap + TALL > room && head - 7 - TALL >= EDGE / 2) return { insetInlineStart, bottom: window.innerHeight - (head - 7) };
   return { insetInlineStart, top: Math.max(EDGE / 2, Math.min(room - TALL, foot + gap)) };

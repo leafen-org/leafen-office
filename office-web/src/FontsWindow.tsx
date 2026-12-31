@@ -3,8 +3,9 @@
 // beside it; Done adds the ticked ones to every editor's font list.
 import { useMemo, useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon, CloseIcon, SearchIcon } from "@leafen/shared-web/icons";
+import { CloseIcon, SearchIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { keepMyFonts, kinds, library, myFonts, scripts, type Kind, type Script } from "./menus/fontLibrary";
 
 export function FontsWindow({ onClose }: { onClose: () => void }) {
@@ -25,12 +26,9 @@ export function FontsWindow({ onClose }: { onClose: () => void }) {
   const picker = <V extends string>(label: MessageKey, value: V, set: (value: V) => void, options: [V, string][]) => (
     <label className="fonts-filter">
       <span>{t(label)}</span>
-      <span className="select">
-        <select value={value} onChange={(event) => set(event.target.value as V)}>
-          {options.map(([one, said]) => <option key={one} value={one}>{said}</option>)}
-        </select>
-        <CaretDownIcon size={16} />
-      </span>
+      <ListPick className="select" value={value} onChange={(event) => set(event.target.value as V)}>
+        {options.map(([one, said]) => <option key={one} value={one}>{said}</option>)}
+      </ListPick>
     </label>
   );
   return (

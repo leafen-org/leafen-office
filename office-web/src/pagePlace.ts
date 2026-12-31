@@ -113,11 +113,11 @@ const [tightGap, enough] = [8, 260];
  * Where the cards beside a page edited stand, its right edge at `right` and what shows it ending at `end`: as beside a
  * page read, and where that leaves less than a card's narrowest nearer the page, and only then narrower. In a window
  * with no room for them past the page they are over its edge, or a comment was written where nobody saw it, and what is
- * pressed at a card's end was out of sight. `fits` whether the page may stay where it is for them.
+ * pressed at a card's end was out of sight.
  */
-export function cardsPast(right: number, end: number): { left: number; width: number; fits: boolean } {
-  const wide = end - cardEdge - (right + cardGap), room = end - tightEdge - (right + tightGap), fits = room >= enough;
-  if (wide >= narrowestCard) return { left: right + cardGap, width: Math.min(widestCard, wide), fits };
-  const width = fits ? Math.min(narrowestCard, room) : narrowestCard;
-  return { left: end - tightEdge - width, width, fits };
+export function cardsPast(right: number, end: number): { left: number; width: number } {
+  const wide = end - cardEdge - (right + cardGap), room = end - tightEdge - (right + tightGap);
+  if (wide >= narrowestCard) return { left: right + cardGap, width: Math.min(widestCard, wide) };
+  const width = room >= enough ? Math.min(narrowestCard, room) : narrowestCard;
+  return { left: end - tightEdge - width, width };
 }

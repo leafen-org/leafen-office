@@ -1,13 +1,13 @@
 // What is read, drawn again in the place of what was — a newer version of the file (readingFollows.ts): what was drawn stays
 // before the person till what comes in its place is drawn, and they are left where they were in it, at the same height of the
-// same page or slide, or at the same cells of the same sheet, with the cell they chose.
+// same page or slide, or at the same cells of the same sheet, with the cells they chose.
 import { sameSheet } from "@leafen/shared-web/sameSheet";
 import { lettersOf } from "./columnLetters";
 
 type Cell = { r: number; c: number };
 /** What is drawn to read, as what drew it is asked for more of it (the light view's light-sheet.js). */
 type Drawn = HTMLElement & {
-  sheetRead?: { chosen?: () => Cell | null; reach?: (r: number, c: number) => HTMLElement | null };
+  sheetRead?: { chosen?: () => Cell | null; range?: () => (Cell & { to: Cell }) | null; reach?: (r: number, c: number) => HTMLElement | null };
   bookRead?: { go: (ref: string) => boolean };
 };
 
@@ -71,7 +71,7 @@ function placeIn(root: Drawn, scroller: HTMLElement, tabs: HTMLElement | null): 
   const at = pages[page]?.getBoundingClientRect();
   const into = at ? (top - at.top) / Math.max(1, at.height) : 0;
   const [across, down] = [scroller.scrollLeft, scroller.scrollTop];
-  const [chosen, first] = grid ? [root.sheetRead?.chosen?.() ?? null, cellShown(grid)] : [null, null];
+  const [chosen, range, first] = grid ? [root.sheetRead?.chosen?.() ?? null, root.sheetRead?.range?.() ?? null, cellShown(grid)] : [null, null, null];
   const [left, under] = grid ? [grid.scrollLeft, grid.scrollTop] : [0, 0];
   return () => {
     let named = sheet ?? "";
@@ -86,7 +86,10 @@ function placeIn(root: Drawn, scroller: HTMLElement, tabs: HTMLElement | null): 
     const now = gridOf(root);
     if (now && grid) {
       const same = root.sheetRead?.chosen?.();
-      if (chosen && (same?.r !== chosen.r || same.c !== chosen.c)) root.bookRead?.go(`'${named.replace(/'/gu, "''")}'!${lettersOf(chosen.c)}${chosen.r + 1}`);
+      const ref = ({ r, c }: Cell) => `${lettersOf(c)}${r + 1}`;
+      const go = (cells: string) => root.bookRead?.go(`'${named.replace(/'/gu, "''")}'!${cells}`);
+      if (range) go(`${ref(range)}:${ref(range.to)}`);
+      else if (chosen && (same?.r !== chosen.r || same.c !== chosen.c)) go(ref(chosen));
       // A sheet is drawn only as far as it was scrolled; its rows may stand taller or lower above the one shown first now.
       const cell = first && root.sheetRead?.reach?.(first.r, first.c);
       now.scrollTo(left, under);

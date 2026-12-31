@@ -6,11 +6,13 @@
 // goes in by each engine's own command.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
+import { foundByName, nameHolds } from "@leafen/shared-web/soNamed";
 import { ArrowRightIcon, ArrowLeftIcon, BookmarkIcon, FileIcon, GlobeIcon, SearchIcon } from "@leafen/shared-web/icons";
 import { entered } from "../entered";
 import { t, type MessageKey } from "../i18n";
 import { whyNot } from "../protectedSheet";
 import { filesLike } from "./chipSources";
+import { headingWords, type Run } from "./headingWords";
 import { linkPlace, type LinkPlace } from "./linkPlace";
 import { useSeen } from "./seen";
 
@@ -40,8 +42,14 @@ async function linkIn(kind: Kind, control: Control, link: Record<string, unknown
 /** The file's own places: headings and bookmarks, sheets, slides. */
 async function placesOf(kind: Kind, control: Control): Promise<Target[]> {
   if (kind === "docx") {
-    const { headings = [], bookmarks = [] } = (await control.execute("link.targets").catch(() => ({}))) as { headings?: { block: number; text: string }[]; bookmarks?: string[] };
-    return [...headings.map((heading): Target => ({ label: heading.text, kind: "place", link: { heading: heading.block } })),
+    const ask = async <T,>(command: string) => (await control.execute(command).catch(() => ({}))) as Partial<T>;
+    const [{ headings = [], bookmarks = [] }, { blocks = [] }] = await Promise.all([
+      ask<{ headings: { block: number; text: string }[]; bookmarks: string[] }>("link.targets"),
+      ask<{ blocks: { index: number; text?: string; runs?: Run[] }[] }>("document.inspect"),
+    ]);
+    const read = new Map(blocks.map((block) => [block.index, block]));
+    const named = ({ block, text }: { block: number; text: string }) => headingWords(read.get(block)?.text ?? text, read.get(block)?.runs);
+    return [...headings.map((heading): Target => ({ label: named(heading), kind: "place", link: { heading: heading.block } })),
       ...bookmarks.map((name): Target => ({ label: name, kind: "place", link: { bookmark: name } }))];
   }
   if (kind === "xlsx") {
@@ -57,7 +65,7 @@ const filesFor = async (text: string, signal: AbortSignal): Promise<Target[]> =>
   (await filesLike(text, signal, 5)).map((file) => ({ label: file.name, kind: "file", link: { url: file.url } }));
 
 /** Under the toolbar's middle. */
-const middle = (): LinkPlace => ({ insetInlineStart: Math.max(16, window.innerWidth / 2 - 162), top: 160 });
+const middle = (): LinkPlace => ({ insetInlineStart: Math.max(8, window.innerWidth / 2 - 162), top: 160 });
 
 /**
  * `chosen`, asked as the box opens, whether words are chosen to be the link's, or null where none may be put in; `now`, the
@@ -109,8 +117,8 @@ export function LinkBox({ kind, control, chosen, now = "", onClose }: { kind: Ki
   const typed = text.trim();
   const came = files.words === typed;
   // Till the files of what is typed come, those here that its words are in too.
-  const shownFiles = came || looksLikeAddress(typed) ? files.found : files.found.filter((file) => file.label.toLowerCase().includes(typed.toLowerCase()));
-  const shownPlaces = useMemo(() => places.filter((place) => !typed || place.label.toLowerCase().includes(typed.toLowerCase())), [places, typed]);
+  const shownFiles = came || looksLikeAddress(typed) ? files.found : files.found.filter((file) => nameHolds(file.label, typed));
+  const shownPlaces = useMemo(() => foundByName(places, typed, (place) => place.label), [places, typed]);
   const web: Target | null = typed && looksLikeAddress(typed) ? { label: typed, kind: "web", link: { url: addressOf(typed), target: addressOf(typed) } } : null;
   const enter = () => {
     if (!typed) return;

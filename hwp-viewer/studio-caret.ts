@@ -25,8 +25,6 @@ interface Engine {
   pasteInternalLogical(section: number, para: number, caret: number): string;
   pasteInternalInCellByPathLogical(section: number, parent: number, path: string, caret: number): string;
   deleteRangeLogical(section: number, para: number, caret: number, endPara: number, endCaret: number): string;
-  copySelectionLogical(section: number, para: number, caret: number, endPara: number, endCaret: number): string;
-  copySelectionInCellByPathLogical(section: number, parent: number, path: string, para: number, caret: number, endPara: number, endCaret: number): string;
 }
 
 const engine = (wasm: WasmBridge): Engine => (wasm as unknown as { doc: Engine }).doc;
@@ -306,57 +304,6 @@ export function caretLength(wasm: WasmBridge, pos: DocumentPosition): number {
   let past = atLetters(wasm, pos, wasm.getCellParagraphLengthByPath(pos.sectionIndex, pos.parentParaIndex!, pathOf(pos)));
   while (standingAt(wasm, past)) past = by(past, 1);
   return past.charOffset;
-}
-
-/** Copies what is chosen, with the objects among it; null where none stand before its ends, for the studio's own way. */
-export function copyChosen(wasm: WasmBridge, start: DocumentPosition, end: DocumentPosition): string | null {
-  if (!pastObject(wasm, start) && !pastObject(wasm, end)) return null;
-  if (!inCell(start)) return engine(wasm).copySelectionLogical(start.sectionIndex, start.paragraphIndex, start.charOffset, end.paragraphIndex, end.charOffset);
-  return engine(wasm).copySelectionInCellByPathLogical(start.sectionIndex, start.parentParaIndex!, pathOf(start),
-    cellParaIndexOf(start), start.charOffset, cellParaIndexOf(end), end.charOffset);
-}
-
-/** Takes out what stands between two places of the caret's in one paragraph, from its end. */
-function clear(wasm: WasmBridge, pos: DocumentPosition, places: number): void {
-  if (places <= 0) return;
-  const letters = lettersBefore(wasm, pos);
-  const among = lettersBefore(wasm, by(pos, places)) - letters;
-  if (among === places) {
-    if (!inCell(pos)) wasm.deleteText(pos.sectionIndex, pos.paragraphIndex, letters, places);
-    else wasm.deleteTextInCellByPath(pos.sectionIndex, pos.parentParaIndex!, pathOf(pos), pos.charOffset, places, true);
-  } else if (places === 1) {
-    const here = standingAt(wasm, pos);
-    if (here) takeOut(wasm, pos, here);
-  } else {
-    const half = Math.floor(places / 2);
-    clear(wasm, by(pos, half), places - half);
-    clear(wasm, pos, half);
-  }
-}
-
-/** Takes out what is chosen, from a place of the caret's to another of the body or of the same cell: the letters, and what stands among them. */
-export function deleteChosen(wasm: WasmBridge, start: DocumentPosition, end: DocumentPosition): void {
-  const cell = inCell(start);
-  const [first, last] = cell ? [cellParaIndexOf(start), cellParaIndexOf(end)] : [start.paragraphIndex, end.paragraphIndex];
-  const holds = (pos: DocumentPosition): boolean => {
-    const place = controlPlaceOf(pos);
-    const { type, place: own } = wasm.findNearestControlAt(place, 0x7fff_ffff, -1, false);
-    return type !== 'none' && samePlace(own, place);
-  };
-  if (!holds(start) && !holds(end) && !pastObject(wasm, start) && !pastObject(wasm, end)) {
-    if (cell) wasm.deleteRangeInCellByPath(start.sectionIndex, start.parentParaIndex!, pathOf(start), first, start.charOffset, last, end.charOffset);
-    else wasm.deleteRange(start.sectionIndex, first, start.charOffset, last, end.charOffset);
-    return;
-  }
-  wasm.runInBatch(() => {
-    if (first === last) {
-      clear(wasm, start, end.charOffset - start.charOffset);
-      return;
-    }
-    clear(wasm, { ...end, charOffset: 0 }, end.charOffset);
-    clear(wasm, start, caretLength(wasm, start) - start.charOffset);
-    join(wasm, start, last);
-  });
 }
 
 /** Where Find found words: a place in letters, as the engine tells it. */

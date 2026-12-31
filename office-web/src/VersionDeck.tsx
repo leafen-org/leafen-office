@@ -8,8 +8,8 @@ import { slideNotes, slideWidthOf } from "./deckFile";
 import { Filmstrip, GridButton, showSlide, SlideGrid, SpeakerNotes, useOneAtATime, useThumbnails } from "./deckParts";
 import type { Shown } from "./showEdits";
 
-/** The version read: its bytes and where they are drawn. */
-export type DeckVersion = { bytes: Uint8Array; into: HTMLElement };
+/** The version read: its bytes and where they are drawn, and which slide it is come to at, from 0. */
+export type DeckVersion = { bytes: Uint8Array; into: HTMLElement; start: number };
 
 /** The paragraphs of a slide's notes, those changed marked where the changes are highlighted; the place the arrows came to edged round, and in sight. */
 function Lines({ lines, highlight, at }: { lines: NoteLine[]; highlight: boolean; at: number }) {
@@ -26,7 +26,7 @@ function Lines({ lines, highlight, at }: { lines: NoteLine[]; highlight: boolean
   ));
 }
 
-export function VersionDeck({ base, version, edits, at, highlight, zoom }: {
+export function VersionDeck({ base, version, edits, at, highlight, zoom, onSlide }: {
   base: string;
   version: DeckVersion;
   /** What changed in it, once it is known. */
@@ -35,30 +35,33 @@ export function VersionDeck({ base, version, edits, at, highlight, zoom }: {
   at: number;
   highlight: boolean;
   zoom: number | "fit";
+  /** Told of the slide looked at, for another version to be come to at. */
+  onSlide: (index: number) => void;
 }) {
-  const { bytes, into } = version;
+  const { bytes, into, start } = version;
   const held = useCallback(() => bytes, [bytes]);
   const place = useCallback(() => into, [into]);
   const [viewer, drawn] = useThumbnails(true, base, held);
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState(start);
   const [grid, setGrid] = useState(false);
   const [notes, setNotes] = useState<string[][]>([]);
   const [natural, setNatural] = useState(0);
   useEffect(() => {
     let live = true;
-    setCurrent(0);
+    setCurrent(start);
     void slideNotes(bytes).catch(() => []).then((read) => live && setNotes(read));
     void slideWidthOf(bytes).catch(() => 0).then((wide) => live && setNatural(wide));
     return () => {
       live = false;
     };
-  }, [bytes]);
-  useOneAtATime(place, !grid, [into, zoom, natural], () => (zoom === "fit" || !natural ? null : (natural * zoom) / 100), current, setCurrent);
+  }, [bytes, start]);
+  const look = (index: number) => (setCurrent(index), onSlide(index));
+  useOneAtATime(place, !grid, [into, zoom, natural], () => (zoom === "fit" || !natural ? null : (natural * zoom) / 100), current, look, true);
   // The arrows go to a slide: the grid makes way for it.
   useEffect(() => {
     if (at >= 0) setGrid(false);
   }, [at]);
-  const go = (index: number) => (setCurrent(index), showSlide(into, index));
+  const go = (index: number) => (look(index), showSlide(into, index));
   const show = (index: number) => (setGrid(false), go(index));
   const count = drawn || notes.length;
   const changed = highlight ? edits?.deck?.slides : undefined;
@@ -66,7 +69,7 @@ export function VersionDeck({ base, version, edits, at, highlight, zoom }: {
   return (
     <>
       <Filmstrip viewer={viewer} count={count} current={current} changed={changed} hidden={grid} onGo={go} />
-      {grid && <SlideGrid viewer={viewer} count={count} current={current} changed={changed} onPick={setCurrent} onShow={show} />}
+      {grid && <SlideGrid viewer={viewer} count={count} current={current} changed={changed} onPick={look} onShow={show} />}
       <SpeakerNotes hidden={grid}><Lines lines={lines} highlight={highlight} at={at} /></SpeakerNotes>
       <div className="deck-foot"><GridButton pressed={grid} onPress={() => (grid ? show(current) : setGrid(true))} /></div>
     </>

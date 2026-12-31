@@ -2,24 +2,27 @@
 // view draws it to read (read.ts) — tens of kilobytes where the editor's
 // engine is tens of megabytes, which a browser fetches the first time it
 // opens a file of that kind —, and the editor takes its place once it has
-// opened the file in its engine, a presentation at the slide the person was
-// looking at. Where the file is read and not edited, what was drawn first is
+// opened the file in its engine, at what the person was reading (seenThrough.ts),
+// a presentation at the slide they were looking at. Where the file is read and not edited, what was drawn first is
 // what is read. Where the opening waits for a save a page of the person's left
 // here to reach the drive, that is what is drawn meanwhile (looksAt).
 import { becameAddress } from "@leafen/shared-web/offlineMade";
 import { takeOpening } from "./openingBegun";
-import { prepareEngine, pressedPlace, readInLight, type EngineControl, type Kind, type Presses } from "./engine";
+import { prepareEngine, pressedPlace, readInLight, type EngineControl, type Kind, type Looks, type Presses } from "./engine";
 import { editorTakes, onePlace } from "@leafen/shared-web/editorTakes";
 import type { Control } from "./engineCalls";
-import { untold, type HeldKeys } from "@leafen/shared-web/keptKeys";
+import { untold } from "@leafen/shared-web/keptKeys";
 import { windowOver } from "./keysBack";
 import { openFile, type Reached } from "./offline";
 import { engineBase, hangulBase } from "./packages";
+import { isPlace, type Hears } from "./inHand";
+import type { Held } from "./keptKeys";
 import { leftHere, same } from "./leftSaves";
 import { besideShown, foldSlides } from "./menus/besidePage";
 import { keptView } from "./menus/viewKept";
 import { canvasClear, commentsColumn, engineRuler, placeEdited, sideOf, startCanvas } from "./pagePlace";
 import { pictured } from "./pictured";
+import { seenThrough } from "./seenThrough";
 import { readyLight } from "./read";
 import { driveFacts, type DriveFacts } from "./wopi";
 import "./first-look.css";
@@ -54,16 +57,17 @@ export type FirstLook = {
    * drawn again where it is another — someone else saved it meanwhile, and what was left is in a copy —, and standing as it is where it isn't.
    */
   becomes: (content: () => Promise<Uint8Array>, editor: boolean) => void;
-  /** The editor has the file: it is drawn under what was drawn first, which goes then, where the person was in it kept. */
-  takeOver: (live: () => boolean, say: (opening: "under" | "seen") => void) => void;
+  /** The editor, `control` its engine's, has the file: it is drawn under what was drawn first, at what is read there, which goes then. */
+  takeOver: (control: Looks, live: () => boolean, say: (opening: "under" | "seen") => void) => void;
   /** Once it has taken over. */
   over: () => Promise<void>;
   /**
    * Gives the editor the person: at the place they pressed in what was drawn, or a deck's slide they were at, with what
-   * they typed there meanwhile (keptKeys.js). Where that place isn't to be found what they typed waits until it is pressed.
+   * they typed there meanwhile (keptKeys.js), showing what they went on to read after. Where that place isn't to be found what they typed waits until it is pressed.
    * `stands` has the menus over the editor come: shortcuts pressed meanwhile are theirs, and so is the first one after.
+   * `hears` has what the engine is given of it put on the device as what is typed in the file is.
    */
-  handOver: (control: EngineControl, canvas: HTMLCanvasElement, stands: () => Promise<void>) => Promise<void>;
+  handOver: (control: EngineControl, canvas: HTMLCanvasElement, stands: () => Promise<void>, hears?: Hears) => Promise<void>;
   /** The file is read after all: what was drawn shows again. */
   back: () => void;
 };
@@ -114,7 +118,7 @@ export function looksAt(at: Looking, left: { user: string; fileId: string; kind:
 }
 
 export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Array>, name: string, language: string,
-  root: () => HTMLElement | null, tabs: () => HTMLElement | null, editing: boolean, keys: () => HeldKeys | null): FirstLook {
+  root: () => HTMLElement | null, tabs: () => HTMLElement | null, editing: boolean, keys: () => Held | null): FirstLook {
   let drawn: Promise<void> | null = null;
   // A workbook's sheets are listed under it, which the light view shows itself.
   let tabsShown = false;
@@ -126,8 +130,10 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
   // Where the person presses in it, for an editor: what is typed next goes there.
   let presses: Presses | null = null;
   let pressed = false;
-  // What the editor keeps beside a document's page: the column of its comments, where it has any.
+  // What the editor keeps beside a document's page: the column of its comments and suggestions, where it has any.
   let beside = 0;
+  // What they read in it, for a document's or a workbook's editor.
+  const read = editing && kind !== "pptx" ? seenThrough(base, kind, root, tabs) : null;
   const places = editing ? pressedPlace(base) : null;
   void places?.catch(() => undefined);
   // The editor's taking over, let go of where the file is read after all.
@@ -157,7 +163,7 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
     const placed = editing && kind === "docx" && !gone ? standAsEdited(at, { beside: () => beside }) : null;
     if (placed) unplace = placed.stop;
     const content = await bytes();
-    const commented = placed && withComments(content).then((has) => void (beside = has ? commentsColumn : 0), () => undefined);
+    const commented = placed && withCards(content).then((has) => void (beside = has ? commentsColumn : 0), () => undefined);
     // A document's suggested changes shown, as the editor's markup shows them.
     await readInLight(base, kind, content, name, language, at, under, { changes: true });
     tabsShown = !under.hidden;
@@ -182,7 +188,7 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
       })();
       void drawn?.catch(() => undefined);
     },
-    takeOver: (live, say) => {
+    takeOver: (control, live, say) => {
       let mine: Promise<void> | null = null;
       // A press under way ends on what it began on: a drag went on over the cover, and what it picked was picked no more.
       const letGoOf = async () => {
@@ -198,6 +204,8 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
         const deck = kind === "pptx" && !besideShown("pptx") ? (globalThis as unknown as { deckcraft?: Control }).deckcraft : undefined;
         await pictured(deck && (() => foldSlides(deck)));
         if (!(await letGoOf())) return;
+        await read?.shows(control);
+        if (!(await letGoOf())) return;
         const at = root();
         unplace();
         if (at && kind === "pptx") slide = slideIn(at);
@@ -207,12 +215,13 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
       taking = mine = take();
     },
     over: async () => taking ?? undefined,
-    handOver: async (control, canvas, stands) => {
+    handOver: async (control, canvas, stands, hears) => {
       const part = await places?.catch(() => null);
       while (presses?.down()) await new Promise((done) => window.setTimeout(done, 20));
       presses?.stop();
       // Where the person was as its tab rested (tabPlace.ts), else a deck's slide they were at in what was drawn.
-      if (!pressed && !followPlace(kind as Kind, control) && slide > 0) await control.execute("slide.go", { index: slide }).catch(() => undefined);
+      const rested = pressed ? null : followPlace(kind, control);
+      if (!pressed && !rested && slide > 0) await control.execute("slide.go", { index: slide }).catch(() => undefined);
       const show = async (place: object | null) => {
         if (place && "untold" in place) return onePlace(control, kind);
         if (!place || !part) return false;
@@ -222,11 +231,22 @@ export function firstLook(base: string, kind: Kind, bytes: () => Promise<Uint8Ar
         await part.pressCanvas(canvas, x - on.left, y - on.top);
         return true;
       };
-      await keys()?.hand((kept, rests) => editorTakes(control, canvas, kind, kept, show, windowOver, stands, rests), drawn ?? Promise.resolve());
+      const held = keys(), knows = async () => hears?.knows?.();
+      if (held) hears?.takes(held.inHand);
+      const given = Object.assign(Object.create(control) as EngineControl, { execute: (command: string, parameters?: object) => {
+        if (command === "text.insert") hears?.puts?.((parameters as { text: string }).text);
+        return control.execute(command, parameters);
+      } });
+      await held?.hand((kept, rests) => held.inHand.through(kept, async (pieces) => {
+        if (pieces.length && !isPlace(pieces[0])) await knows();
+        return editorTakes(given, canvas, kind, pieces, async (place) => (await show(place)) && (await knows(), true), windowOver, stands, rests);
+      }, hears?.went), drawn ?? Promise.resolve());
       await stands();
+      await read?.again(rested);
     },
     back: () => {
       presses?.stop();
+      read?.stop();
       taking = null;
       gone = false;
       unplace();
@@ -289,10 +309,13 @@ function clearOutline(root: HTMLElement | null, beside: number): void {
   if (page && stage && canvas) startCanvas(canvas, canvasClear(stage.clientWidth, page.offsetWidth, ...besidePage(), beside));
 }
 
-/** Whether a Word file has comments, which its editor shows in a column beside the page. */
-async function withComments(bytes: Uint8Array): Promise<boolean> {
-  const entry = entriesOf(bytes)?.find((one) => one.name === "word/comments.xml");
-  return Boolean(entry) && /<w:comment\b/u.test(new TextDecoder().decode(await partOf(bytes, entry!)));
+/** Whether a Word file has comments or suggestions, whose cards its editor shows in a column beside the page (pageRow.ts). */
+async function withCards(bytes: Uint8Array): Promise<boolean> {
+  const has = async (name: string, what: RegExp) => {
+    const entry = entriesOf(bytes)?.find((one) => one.name === name);
+    return Boolean(entry) && what.test(new TextDecoder().decode(await partOf(bytes, entry!)));
+  };
+  return (await has("word/comments.xml", /<w:comment\b/u)) || has("word/document.xml", /<w:(?:ins|del|moveFrom|moveTo|\w+Change)\s/u);
 }
 
 /** The slide in view of a deck drawn to read, counted from 0: the first whose bottom is below the top third of the view. */

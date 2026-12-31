@@ -57,10 +57,12 @@ export function inOwnBox(field, { grid, canvasRect, window: drawn }) {
 /** Whether nothing is there to undo or to do again, as the engine says: the spreadsheet by its list, the presentations by the last one's name. */
 async function nothingTo(way, { control, ext }, field) {
   left = null;
+  // What is written in a presentation's notes is a step as all else is, once it is put in (notes-steps.js).
+  const notes = await control.notesIn?.();
   // It answers before it takes the keys it was told of since its last picture, as the entry this undoes.
   drawAtOnce();
   const [list, seen] = await Promise.all([control.execute(ext === "xlsx" ? "history.list" : "document.inspect", {}), control.uiInspect()]);
-  if (seen.dialog || seen.message || seen.backstage || seen.showing || seen.editor || (field && inOwnBox(field, seen))) return false;
+  if (seen.dialog || seen.message || seen.backstage || seen.showing || seen.editor || (field && !notes && inOwnBox(field, seen))) return false;
   left = ext === "xlsx" && list.undo && list.redo ? { undo: list.undo.length, redo: list.redo.length } : null;
   return ext === "xlsx" ? list[way]?.length === 0 : list[way] === null;
 }
@@ -75,13 +77,9 @@ export async function undoes(control, ext, way) {
 async function goOn(event, way, on) {
   if (await nothingTo(way, on, event.target).catch(() => false)) return;
   took(way);
-  for (const kind of ["keydown", "keyup"]) {
-    const told = new KeyboardEvent(kind, event);
-    givenBack.add(told);
-    on.control.pastes.tell(event.target, told);
-  }
-  // Of a shortcut and a letter that come between two of its drawings the engine drops the letter: what is typed next is told after this one.
-  drawAtOnce();
+  on.control.pastes.tellKey(event.target, event, givenBack);
+  // What a presentation's notes had undone is shown in their pane before what was typed next goes there (notes-steps.js).
+  await on.control.notesShown?.();
 }
 
 /** Hears the keys before whatever keeps them waiting does: it is read before an engine starts (keys-held.js keepKeysInOrder). */

@@ -9,6 +9,7 @@ import { BulletListIcon, CaretRightIcon, CloseIcon, EyeIcon, FolderIcon, GridIco
 import { t, type MessageKey } from "./i18n";
 import { openTypes, type HomeKind } from "./kinds";
 import { ownPlaceLink } from "@leafen/shared-web/ownPlaces";
+import { ListPick } from "./ListPick";
 import { KindMark, markOf, PagePicture, type Marked } from "./PagePicture";
 import { ListEnd, usePages } from "./listPages";
 import { addressed, drivesPage, fileAt, folderType, pickPage, type Filters, type PickFile, type SharedDrive, type Tab } from "./picker";
@@ -140,14 +141,14 @@ export function OpenFile({ kind, types, title, endings, onOpen, onUpload, onClos
             {filtering && (
               <div className="pick-filters">
                 <label>{t("pick.modified")}
-                  <select value={filters.days ?? ""} onChange={(event) => setFilters({ ...filters, days: event.target.value ? Number(event.target.value) : undefined })}>
+                  <ListPick value={filters.days ?? ""} onChange={(event) => setFilters({ ...filters, days: event.target.value ? Number(event.target.value) : undefined })}>
                     {dates.map(({ days, label }) => <option key={label} value={days ?? ""}>{t(label)}</option>)}
-                  </select>
+                  </ListPick>
                 </label>
                 <label>{t("home.owner")}
-                  <select value={filters.owner ?? ""} onChange={(event) => setFilters({ ...filters, owner: (event.target.value || undefined) as Filters["owner"] })}>
+                  <ListPick value={filters.owner ?? ""} onChange={(event) => setFilters({ ...filters, owner: (event.target.value || undefined) as Filters["owner"] })}>
                     {whose.map(({ owner, label }) => <option key={label} value={owner ?? ""}>{t(label)}</option>)}
-                  </select>
+                  </ListPick>
                 </label>
               </div>
             )}

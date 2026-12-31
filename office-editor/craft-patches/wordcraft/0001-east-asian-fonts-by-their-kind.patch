@@ -1,5 +1,5 @@
 diff --git a/crates/fonts/src/word.rs b/crates/fonts/src/word.rs
-index 349d080..13e486c 100644
+index 630ca46..29c84a7 100644
 --- a/crates/fonts/src/word.rs
 +++ b/crates/fonts/src/word.rs
 @@ -150,6 +150,16 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
@@ -38,7 +38,7 @@ index 349d080..13e486c 100644
      if is_khmer(&f) {
          return (KHMER, true);
      }
-@@ -549,6 +568,22 @@ fn is_khmer(f: &str) -> bool {
+@@ -564,6 +583,22 @@ fn is_khmer(f: &str) -> bool {
          || matches!(f, "daunpenh" | "moolboran" | "limon" | "battambang" | "bokor" | "content" | "dangrek" | "angkor")
  }
  
@@ -61,7 +61,7 @@ index 349d080..13e486c 100644
  /// Hebrew document fonts.
  fn is_hebrew(f: &str) -> bool {
      const NAMES: &[&str] = &["david", "miriam", "noto sans hebrew", "arial hebrew", "calibri hebrew"];
-@@ -589,6 +624,121 @@ pub fn core_metric_font(family: &str) -> Option<&'static str> {
+@@ -604,6 +639,125 @@ pub fn core_metric_font(family: &str) -> Option<&'static str> {
      CORE_METRIC_FONTS.iter().copied().find(|word| word.eq_ignore_ascii_case(family))
  }
  
@@ -164,7 +164,11 @@ index 349d080..13e486c 100644
 +/// face of its kind is installed. Only East Asian text takes it: the run's other text is drawn in
 +/// its own font's substitute ([`resolve`]).
 +pub fn east_asian_stand_in(family: &str, bold: bool, italic: bool) -> Option<Resolved> {
-+    let db = FontDb::global();
++    east_asian_stand_in_from(FontDb::global(), family, bold, italic)
++}
++
++/// [`east_asian_stand_in`] among the faces of `db`.
++pub fn east_asian_stand_in_from(db: &FontDb, family: &str, bold: bool, italic: bool) -> Option<Resolved> {
 +    let kind = family.split(';').find_map(|f| east_asian_kind(&charset_base_family(f.trim()).to_lowercase()))?;
 +    // A cataloged face that doesn't load comes back as the generic fallback: try the next one.
 +    let face = east_asian_substitutes(kind).iter().copied().filter(|s| db.has_family(s)).find_map(|s| {
@@ -183,7 +187,7 @@ index 349d080..13e486c 100644
  fn style_name(bold: bool, italic: bool) -> &'static str {
      match (bold, italic) {
          (false, false) => "Regular",
-@@ -895,6 +1045,42 @@ pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
+@@ -949,6 +1103,42 @@ pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
  mod tests {
      use super::*;
  
@@ -226,7 +230,7 @@ index 349d080..13e486c 100644
      #[test]
      fn the_line_gap_goes_above_the_ascent() {
          // Times New Roman (hhea 1825 / -443, gap 87), and a font with a large gap: Word puts the
-@@ -1116,6 +1302,19 @@ mod tests {
+@@ -1199,6 +1389,19 @@ mod tests {
          assert!(substitutes("SomeFont Hebrew").contains(&"Noto Sans Hebrew"));
      }
  
@@ -247,18 +251,18 @@ index 349d080..13e486c 100644
      fn khmer_fonts_substitute_khmer_faces() {
          for f in ["Khmer OS Bokor", "Khmer OS Battambang", "Khmer Mool1", "Khmer OS Muol Light"] {
 diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
-index 854c049..ff0a81a 100644
+index ead1efb..3bcb1a6 100644
 --- a/crates/layout/src/para/builder.rs
 +++ b/crates/layout/src/para/builder.rs
-@@ -433,7 +433,21 @@ impl<'a> Builder<'a> {
+@@ -484,7 +484,21 @@ impl<'a> Builder<'a> {
                  let missing = resolved.substituted || !family.eq_ignore_ascii_case(f);
-                 (f, resolved, missing, metric_notice(f, family, resolved, missing))
+                 (f, resolved, missing, metric_notice(self.db, f, family, resolved, missing))
              });
 -        let primary_ea = wanted_ea.filter(|(_, r, _, _)| !r.substituted).map(|(_, r, _, _)| r.face);
 +        // A missing one: an installed face of its language and kind stands in for it. So it does for
 +        // a run whose own font is a missing East Asian one and that names no other (a Japanese
 +        // document's ＭＳ 明朝 throughout).
-+        let stand_in = |f: &str| wordcraft_fonts::word::east_asian_stand_in(f, rc.bold, rc.italic).map(|s| s.face);
++        let stand_in = |f: &str| wordcraft_fonts::word::east_asian_stand_in_from(self.db, f, rc.bold, rc.italic).map(|s| s.face);
 +        // Missing, and not drawn in the font table's alternate for it (a generic stand-in for a
 +        // missing roman or sans font has no CJK).
 +        let stands_in = |f: &str, family: &str, missing: bool| missing && !super::chars::is_font_table_alternate(self.env.doc, f, family);
@@ -267,13 +271,13 @@ index 854c049..ff0a81a 100644
 +            .flatten();
 +        let primary_ea = wanted_ea
 +            .and_then(|(f, r, missing, _)| {
-+                stands_in(f, lookup_script_family(self.env.doc, f), missing).then(|| stand_in(f)).flatten().or((!r.substituted).then_some(r.face))
++                stands_in(f, lookup_script_family_in(self.db, self.env.doc, f), missing).then(|| stand_in(f)).flatten().or((!r.substituted).then_some(r.face))
 +            })
 +            .or(own_ea);
          // The levels by byte of `text`, from `lbase` on.
          let (levels, lbase): (&[u8], usize) = match dir {
              Dir::Para => (&self.levels, base),
-@@ -483,8 +497,8 @@ impl<'a> Builder<'a> {
+@@ -530,8 +544,8 @@ impl<'a> Builder<'a> {
          let missing = MissingFonts {
              latin: requested_missing.then_some(rc.font.as_str()),
              complex: rc_cs.as_ref().filter(|_| resolved_cs.is_some_and(|(_, missing, _)| missing)).map(|r| r.font.as_str()),
@@ -283,13 +287,13 @@ index 854c049..ff0a81a 100644
 +            names_east_asian: wanted_ea.is_some() || own_ea.is_some(),
          };
          let metric = MetricRun {
-             latin: metric_notice(&rc.font, family, resolved, requested_missing),
+             latin: metric_notice(self.db, &rc.font, family, resolved, requested_missing),
 diff --git a/crates/layout/src/para/chars.rs b/crates/layout/src/para/chars.rs
-index 669a5d5..1883e99 100644
+index 58563c4..a2ebd18 100644
 --- a/crates/layout/src/para/chars.rs
 +++ b/crates/layout/src/para/chars.rs
-@@ -163,6 +163,13 @@ pub(super) fn lookup_script_family<'f>(doc: &'f Document, font: &'f str) -> &'f
-     lookup(doc, font, false)
+@@ -181,6 +181,13 @@ pub(super) fn lookup_script_family_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f
+     lookup_in(db, doc, font, false)
  }
  
 +/// Whether `family`, the family `font` was looked up as, is the alternate the document's font
@@ -299,10 +303,10 @@ index 669a5d5..1883e99 100644
 +    doc.settings.font_alt_names.iter().any(|(f, alt)| f.eq_ignore_ascii_case(font) && alt.trim().eq_ignore_ascii_case(family))
 +}
 +
- fn lookup<'f>(doc: &'f Document, font: &'f str, run_font: bool) -> &'f str {
+ fn lookup_in<'f>(db: &wordcraft_fonts::FontDb, doc: &'f Document, font: &'f str, run_font: bool) -> &'f str {
      let settings = &doc.settings;
      // A fallback list (`Liberation Serif;Times New Roman`) is in a class when one of its
-@@ -296,12 +303,19 @@ pub(super) fn east_asian_font<'a>(doc: &'a Document, rc: &'a ResolvedChar) -> Op
+@@ -326,12 +333,19 @@ pub(super) fn east_asian_font<'a>(doc: &'a Document, rc: &'a ResolvedChar) -> Op
  /// The face Chinese, Japanese and Korean text is drawn in when its East Asian font (`w:eastAsia`)
  /// `font_ea` isn't installed and the run's font is `font`; `None` when `font_ea` is installed. As
  /// layout draws it: an East Asian font is looked up by name alone (the roman-font rule of
@@ -316,7 +320,7 @@ index 669a5d5..1883e99 100644
          return None;
      }
 +    // Not where the font table's alternate for it is drawn instead: layout draws that one.
-+    if !is_font_table_alternate(doc, font_ea, lookup_script_family(doc, font_ea))
++    if !is_font_table_alternate(doc, font_ea, lookup_script_family_in(wordcraft_fonts::FontDb::global(), doc, font_ea))
 +        && let Some(stand_in) = wordcraft_fonts::word::east_asian_stand_in(font_ea, false, false)
 +    {
 +        return Some(stand_in.face);
@@ -325,10 +329,10 @@ index 669a5d5..1883e99 100644
      const IDEOGRAPH: char = '\u{65E5}';
      let primary = wordcraft_fonts::word::resolve(lookup_family(doc, font), false, false).face;
 diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
-index 125b018..7922560 100644
+index b591124..c5f3db4 100644
 --- a/crates/layout/src/tests.rs
 +++ b/crates/layout/src/tests.rs
-@@ -14799,6 +14799,50 @@ fn a_missing_east_asian_font_is_drawn_in_its_font_table_alternate() {
+@@ -17262,6 +17262,50 @@ fn a_missing_east_asian_font_is_drawn_in_its_font_table_alternate() {
      assert!(faces(false).0.iter().all(|f| *f != asian_face), "without the alternate, fallback picks another font");
  }
  

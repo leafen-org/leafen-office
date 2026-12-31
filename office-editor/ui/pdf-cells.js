@@ -12,23 +12,14 @@
 // the same text differ, the one its row's texts put it in. A run of no such
 // cell stays as the engine printed it.
 
+import { standardText, stringBytes } from "./pdf-blocks.js";
 import { codeUnits, contentTokens } from "./pdf-file.js";
-import { literalBytes } from "./pdf-lines.js";
-
-/** The letters 128 to 159 of the standard fonts' encoding (WinAnsi), as text. */
-const winAnsiHigh = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
 
 /** Text with its white space taken out, as a cell's text is compared. */
 const bare = (text) => text.replace(/\s+/gu, "");
 
 /** A style's key, for comparing two. */
 const keyOf = ({ bold, italic }) => `${bold}/${italic}`;
-
-/** A string operand's bytes: a hex string's digits in pairs, a literal string's escapes read. */
-function stringBytes(word) {
-  if (!word.startsWith("<")) return literalBytes(word.slice(1, -1));
-  return (word.slice(1, -1).replace(/\s+/gu, "").match(/../gu) ?? []).map((pair) => Number.parseInt(pair, 16));
-}
 
 /**
  * A page's cells as its content draws them: each text block (what one `q`
@@ -53,6 +44,7 @@ export function cellBlocks(content, name, standard, extended = new Map()) {
     else if (word === "Q") open.pop();
     else if (word === "re" && operands.length >= 4) rectangle = operands.slice(-4).map((operand) => Number(operand.word));
     else if ((word === "W" || word === "W*") && open.length) open.at(-1).clip = rectangle;
+    else if (word === "n" && open.length) open.at(-1).from ??= found.index + 1;
     else if (word === "Tf" && operands.length >= 2) font = operands.at(-2).word;
     else if (word === "BT") counted = false;
     else if (word === "Tm" && operands.length >= 6) baseline = operands.at(-1).word;
@@ -60,7 +52,7 @@ export function cellBlocks(content, name, standard, extended = new Map()) {
       const string = operands.at(-1).word, own = open.at(-1) ?? { clip: null, block: null };
       if (!own.block) {
         const clip = own.clip ?? open.findLast((one) => one.clip)?.clip;
-        own.block = { top: clip ? Math.round((clip[1] + clip[3]) * 100) / 100 : null, text: "", runs: [], marks: [], at: [], objects: [] };
+        own.block = { from: own.from, top: clip ? Math.round((clip[1] + clip[3]) * 100) / 100 : null, text: "", runs: [], marks: [], at: [], objects: [] };
         blocks.push(own.block);
       }
       const block = own.block;
@@ -75,8 +67,7 @@ export function cellBlocks(content, name, standard, extended = new Map()) {
       } else if (standard.has(font) || extended.has(font)) {
         const face = standard.get(font) ?? extended.get(font), latin = !standard.has(font);
         block.marks.push({ style: { bold: /Bold/u.test(face), italic: /Oblique|Italic/u.test(face) } });
-        const letter = (code) => (latin && code >= 128 ? String.fromCharCode(code + 0x80) : code >= 128 && code < 160 ? winAnsiHigh[code - 128] : String.fromCharCode(code));
-        if (block.text !== null) block.text += stringBytes(string).map(letter).join("");
+        if (block.text !== null) block.text += standardText(stringBytes(string), latin);
       } else block.text = null;
     }
     if (/^[A-Za-z'"*]/u.test(word) && !/^(true|false|null)$/u.test(word)) operands.length = 0;

@@ -96,7 +96,7 @@ export function ToolBar({ tools, end, after, here, page, onDo }: {
   const draw = (tool: Tool, n: number) => {
     if (tool === "line") return <span key={n} className="tool-line" aria-hidden />;
     if ("lock" in tool) return <Fragment key={n}>{tool.lock}</Fragment>;
-    if ("told" in tool) return <ReadingPill key={n} label={tool.told} comments={tool.comments} onAsk={tool.ask && ((ask) => () => onDo(ask))(tool.ask)} />;
+    if ("told" in tool) return <ReadingPill key={n} label={tool.told} comments={tool.comments} deck={tool.deck} onAsk={tool.ask && ((ask) => () => onDo(ask))(tool.ask)} />;
     if ("number" in tool) {
       return <SizeBox key={n} value={tool.number(here)} label={t(tool.label)} onSet={(value) => onDo(tool.set(value))} onLess={() => onDo(tool.less)} onMore={() => onDo(tool.more)}
         lessKeys={tool.lessKeys} moreKeys={tool.moreKeys} off={tool.off?.(here)} />;
@@ -145,8 +145,9 @@ export function ToolBar({ tools, end, after, here, page, onDo }: {
     if (!("do" in tool)) {
       return (
         <button key={n} type="button" className="tool under" data-icon={tool.icon} title={title} aria-label={name} aria-haspopup="menu"
-          aria-expanded={open?.tool === n} disabled={tool.off?.(here)} onClick={(event) => opens(n, tool, event.currentTarget, byPointer(event))}>
-          <ToolMark name={tool.icon} rightward={here.rightward} />
+          aria-pressed={tool.on ? Boolean(tool.on(here)) : undefined} aria-expanded={open?.tool === n} disabled={tool.off?.(here)}
+          onClick={(event) => opens(n, tool, event.currentTarget, byPointer(event))}>
+          <ToolMark name={tool.icon} rightward={here.rightward} colour={tool.colour?.(here)} />
           <span className="tool-under" aria-hidden>▾</span>
         </button>
       );

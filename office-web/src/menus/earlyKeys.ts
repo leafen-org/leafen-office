@@ -24,8 +24,14 @@ const keysOf = (lines: Line[]): string[] =>
 /** Whether a shortcut has a key held with it, or is one of a keyboard's own: what is typed is none. */
 const held = (keys: string) => /(?:Mod|Cmd|Ctrl|Alt)\+/u.test(keys) || /(?:^|\+)F\d+$/u.test(keys);
 
-/** Tells a press the editor will answer: by the lines of its `menus`, and `more` it has beside them. Both are asked for as the first is pressed. */
-export function earlyKeys(menus: () => Menu[], more: () => string[] = () => []): (event: KeyboardEvent) => boolean {
+/** The shortcuts of an editor: those of the lines of its `menus`, and `more` it has beside them. Both are asked for once, as the first is pressed. */
+export function keysBy(menus: () => Menu[], more: () => string[] = () => []): () => string[] {
+  let all: string[] | null = null;
+  return () => (all ??= [...menus().flatMap(({ lines }) => keysOf(lines)), ...more()]);
+}
+
+/** Tells a press the editor will answer, by its shortcuts (`own`). */
+export function earlyKeys(own: () => string[]): (event: KeyboardEvent) => boolean {
   let all: string[] | null = null;
   return (event) => {
     if (!(event.metaKey || event.ctrlKey || event.altKey || /^F\d+$/u.test(event.key))) return false;
@@ -35,7 +41,7 @@ export function earlyKeys(menus: () => Menu[], more: () => string[] = () => []):
     // On a Mac ⌥ with a letter writes one, but for the menus' search.
     if (onMac && event.altKey && !event.metaKey && !event.ctrlKey && event.key.length === 1) return pressed("Alt+/", event) && whoseKey(event) === "file";
     // A shortcut of two presses, one after the other, is kept as both.
-    all ??= [...beside, ...menus().flatMap(({ lines }) => keysOf(lines)), ...more()].flatMap((keys) => keys.split(" ")).filter(held);
+    all ??= [...beside, ...own()].flatMap((keys) => keys.split(" ")).filter(held);
     return all.some((keys) => pressed(keys, event)) && whoseKey(event) === "file";
   };
 }

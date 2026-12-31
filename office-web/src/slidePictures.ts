@@ -2,18 +2,21 @@
 // left of a picture stretched over its frame, and leaves the frame as it was where another picture takes its place,
 // where it is cropped and where it is reset: each would squash it. So each is followed here by what keeps it whole —
 // another picture fills the frame, what it has over cropped evenly from both its sides, as one put in a placeholder
-// is; a frame is cropped with its picture, what is left of it where it was; and one reset is as large as it came.
+// is; a frame is cropped with its picture, what is left of it where it was; and one reset is as wide as it was, and as
+// high as that has the whole picture, around the same middle. And the words that tell of it, where they are only its
+// file's name, are the other picture's then.
 //
 // To the engine those are steps of their own, and it tells of its undo list only the names at its top. How the
 // pictures are in between is remembered, then: undone or done again to there, it goes on to where the person was.
 import { pictureInDeck } from "./deckFile";
 import { together, type Call, type Control } from "./engineCalls";
+import { isFileName } from "./menus/altWords";
 
 export type Crop = [left: number, top: number, right: number, bottom: number];
 type Size = { w: number; h: number };
 type Box = Size & { x: number; y: number; rot?: number; flipH?: boolean; flipV?: boolean };
-type Told = { box: Box; shape: { id: number; ph: unknown; kind: { type: string; fill?: { crop: Crop } } } };
-type Picture = { id: number; box: Box; crop: Crop; held: boolean };
+type Told = { box: Box; shape: { id: number; ph: unknown; descr?: string; kind: { type: string; fill?: { crop: Crop } } } };
+type Picture = { id: number; box: Box; crop: Crop; held: boolean; words?: string };
 type Deck = { undo: string | null; redo: string | null; slideSize: [width: number, height: number]; selection: { slide: number; shapes: number[] } };
 /** Where the undo list stands between two steps of one thing — the steps' names on its both sides — and how the pictures are there. */
 type Half = { slide: number; undo: string | null; redo: string | null; ids: number[]; state: string };
@@ -23,7 +26,7 @@ async function picturesOf(control: Control, ids?: number[]): Promise<{ deck: Dec
   const deck = (await control.execute("document.inspect", {}).catch(() => null)) as Deck | null | undefined;
   const told = await Promise.all((ids ?? deck?.selection?.shapes ?? []).map((id) => control.execute("shape.inspect", { id }).catch(() => null))) as (Told | null)[];
   return { deck: deck ?? null, pictures: told.flatMap((one) => (one?.shape.kind.type === "picture" && one.box.w > 0 && one.box.h > 0
-    ? [{ id: one.shape.id, box: one.box, crop: one.shape.kind.fill?.crop ?? [0, 0, 0, 0], held: Boolean(one.shape.ph) }] : [])) };
+    ? [{ id: one.shape.id, box: one.box, crop: one.shape.kind.fill?.crop ?? [0, 0, 0, 0], held: Boolean(one.shape.ph), words: one.shape.descr }] : [])) };
 }
 
 /** What is cropped of the picture chosen, of 1; null where none is. */
@@ -93,9 +96,6 @@ function bytesOf(base64: string): Uint8Array {
   for (let n = 0; n < letters.length; n++) bytes[n] = letters.charCodeAt(n);
   return bytes;
 }
-/** A picture put in is as many points as three quarters of its pixels, and no more than so much of the slide. */
-const pointsAPixel = 0.75;
-const mostOfSlide = 0.9;
 /** How many in-betweens are remembered. */
 const most = 200;
 
@@ -131,9 +131,10 @@ export function slidePictures(engine: Control): SlidePictures {
     return false;
   };
 
-  const change = async (params: { data?: string; ids?: number[] }) => {
+  const change = async (params: { data?: string; name?: string; ids?: number[] }) => {
     const [{ pictures }, size] = await Promise.all([picturesOf(engine, params.ids), params.data ? pictureSize(bytesOf(params.data)) : null]);
-    return whole(pictures.map(({ id }) => id), "picture.change", params, size ? pictures.flatMap(({ id, box }) => cropCall(id, filling(size, box))) : []);
+    return whole(pictures.map(({ id }) => id), "picture.change", params, pictures.flatMap(({ id, box, words }) => [
+      ...(size ? cropCall(id, filling(size, box)) : []), ...(params.data && isFileName(words) ? [["shape.altText", { ids: [id], text: params.name ?? "" }] as Call] : [])]));
   };
 
   const crop = async (params: { ids?: number[] } & Partial<Record<(typeof sides)[number], number>>) => {
@@ -148,16 +149,14 @@ export function slidePictures(engine: Control): SlidePictures {
 
   const reset = async (params: { ids?: number[] }) => {
     const { deck, pictures } = await picturesOf(engine, params.ids);
-    // How large each is only its own bytes tell, which the engine hands over with the whole file.
+    // What shape each is only its own bytes tell, which the engine hands over with the whole file.
     const saved = pictures.length && deck ? ((await engine.execute("file.saveBytes", { format: "pptx" }).catch(() => null)) as { data?: string } | null)?.data : null;
     const file = saved ? bytesOf(saved) : null;
     const rest = await Promise.all(pictures.map(async ({ id, box, held }): Promise<Call[]> => {
       const kept = file && deck && (await pictureInDeck(file, deck.selection.slide, id).catch(() => null));
       const size = kept && (await pictureSize(kept.bytes));
       if (!size || !deck) return [];
-      const [w, h] = [size.w * pointsAPixel, size.h * pointsAPixel];
-      const less = Math.min(1, (deck.slideSize[0] * mostOfSlide) / w, (deck.slideSize[1] * mostOfSlide) / h);
-      const frame = held ? kept.holder ?? box : { w: w * less, h: h * less };
+      const frame = held ? kept.holder ?? box : { w: box.w, h: (box.w * size.h) / size.w };
       return [...boundsCall(id, box, onSlide(resized(box, frame), box, deck.slideSize)), ...cropCall(id, filling(size, frame))];
     }));
     return whole(pictures.map(({ id }) => id), "picture.reset", params, rest.flat());

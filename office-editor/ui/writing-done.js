@@ -5,6 +5,7 @@
 // closing asks by what is unsaved, so the one has it all put in first, and
 // the other counts it from its first key. The office's own editors do the
 // same (office-web composing.ts, held.ts).
+import { endsLetterIn } from "./letterEnds.js";
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -18,10 +19,26 @@ for (const kind of ["compositionstart", "compositionend"]) {
 export async function endWriting(control) {
   const waited = Boolean(control.pastes?.waiting()), made = box;
   if (waited) await control.pastes.settled();
-  made?.blur();
-  made?.focus({ preventScroll: true });
+  if (made) endsLetterIn(made);
   // An engine takes what it was told with the next picture it draws.
   if (waited || made) for (let pictures = 0; pictures < 2; pictures += 1) await frame();
+}
+
+/** Whether a key pressed is ⌘S, or Ctrl+S: by its letter, or its place where the keyboard writes another script. */
+export const savesBy = ({ key, code, ctrlKey, metaKey, altKey, shiftKey }) => ctrlKey !== metaKey && !altKey && !shiftKey
+  && (/^[\x21-\x7e]$/u.test(key) ? key.toLowerCase() === "s" : code === "KeyS");
+
+/**
+ * Has that key save as the bar's Save does, by `save`. Handed the key itself with a comment being written in its card, the
+ * word processor saved nothing and let the card go, and what was typed next was written over the words commented on.
+ */
+export function savesByKeys(save) {
+  addEventListener("keydown", (event) => {
+    if (!savesBy(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) void save().catch(() => undefined);
+  }, true);
 }
 
 /** Tells `waits` whether anything written in the engine on `canvas` isn't in the document yet, as that changes. */

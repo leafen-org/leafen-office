@@ -27,6 +27,7 @@ import { copyText } from "@leafen/shared-web/copyText";
 import { readsFromRight } from "@leafen/shared-web/readingSides";
 import { NumberBox } from "@leafen/shared-web/numberBox";
 import { spokenBundle, t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { refusalOf, saidOf } from "./refusals";
 import { askingFor, outputs, sheetsOf, type Output } from "./publishedBook";
 import { PublishedSheets } from "./PublishedSheets";
@@ -186,16 +187,16 @@ export function PublishWindow({ fileId, name, mimeType, kind, onClose }: {
             <div className="publish-picks">
               {tab === "embed" && (
                 <label><span>{t("publish.size")}</span>
-                  <select value={size} onChange={(event) => setSize(event.target.value as typeof size)}>
+                  <ListPick value={size} onChange={(event) => setSize(event.target.value as typeof size)}>
                     {(Object.keys(sizes) as (keyof typeof sizes)[]).map((one) => <option key={one} value={one}>{t(`publish.size.${one}`, { width: String(sizes[one][0]), height: String(sizes[one][1]) })}</option>)}
                     <option value="own">{t("publish.size.own")}</option>
-                  </select>
+                  </ListPick>
                 </label>
               )}
               <label><span>{t("publish.advance")}</span>
-                <select value={seconds} onChange={(event) => setSeconds(Number(event.target.value))}>
+                <ListPick value={seconds} onChange={(event) => setSeconds(Number(event.target.value))}>
                   {delays.map(([each, label]) => <option key={each} value={each}>{t(label, { seconds: each, count: each })}</option>)}
-                </select>
+                </ListPick>
               </label>
             </div>
             {tab === "embed" && size === "own" && (
@@ -215,16 +216,16 @@ export function PublishWindow({ fileId, name, mimeType, kind, onClose }: {
           <div className="publish-plays">
             <div className="publish-picks">
               <label>
-                <select aria-label={t("publish.range")} value={sheet === null ? "" : `s${sheet}`} onChange={(event) => setSheet(event.target.value ? event.target.value.slice(1) : null)}>
+                <ListPick aria-label={t("publish.range")} value={sheet === null ? "" : `s${sheet}`} onChange={(event) => setSheet(event.target.value ? event.target.value.slice(1) : null)}>
                   <option value="">{t("publish.whole")}</option>
                   {shownSheets.map((name) => <option key={name} value={`s${name}`}>{name}</option>)}
-                </select>
+                </ListPick>
               </label>
               {tab === "link" && (
                 <label>
-                  <select aria-label={t("publish.format")} value={output} onChange={(event) => setOutput(event.target.value as Output)}>
+                  <ListPick aria-label={t("publish.format")} value={output} onChange={(event) => setOutput(event.target.value as Output)}>
                     {outputs.map((one) => <option key={one} value={one}>{t(`publish.format.${one}`)}</option>)}
-                  </select>
+                  </ListPick>
                 </label>
               )}
             </div>
@@ -276,10 +277,10 @@ export function PublishWindow({ fileId, name, mimeType, kind, onClose }: {
               {t("publish.onlyInside")}
             </label>
             {!outside && <p className="publish-inside-only">{t("publish.insideOnly")}</p>}
-            <select className="publish-organization" aria-label={t("publish.onlyInside")} value="organization" disabled={published}
+            <ListPick className="publish-organization" aria-label={t("publish.onlyInside")} value="organization" disabled={published}
               onChange={() => undefined}>
               <option value="organization">{organization || t("publish.organization")}</option>
-            </select>
+            </ListPick>
             {/* A presentation's has none: it follows its file. One published before without is let turn it on. */}
             {(!deck || !auto) && <label className="check-line">
               <input type="checkbox" checked={auto} disabled={!state} onChange={(event) => (setAuto(event.target.checked), published && change({ published: true, publishAuto: event.target.checked }))} />

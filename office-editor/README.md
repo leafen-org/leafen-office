@@ -106,7 +106,24 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   is one of the three, and nothing otherwise but where it has a sign the
   engine's own faces lack (㎡, wide letters; in slides → and ■ too), which
   Noto Sans KR draws. Beside another's letters, that of the person's language
-  is read ahead once the file is open. Where files are chosen, the fonts most
+  is read ahead once the file is open. These faces are megabytes each, of
+  thousands of letters few files have, so the ones the package carries are
+  kept twice: whole, and in `common/` beside it with the letters most used
+  alone (`ui/common-letters.js`: Korean's 2,350 syllables and those a
+  syllable is on its way to them, the first two levels of Japan's, China's
+  GB 2312, the first level of Taiwan's), a third of it or less. A file with
+  none but these is opened with the second — a Korean document reads 2.3 MB
+  of fonts where it read 8, a Japanese one 4.7 for 8.3 —, one with others with
+  the whole one. Its other letters come with the whole face as one of them is
+  written, or found in the file as it is kept (`drawSaved`). An engine is
+  handed that beside the first, under the same names, so that no list of fonts
+  names another; the first says it is a little heavier than it is (Medium,
+  SemiBold), so the engine draws in the whole one from then on, as the nearer
+  to the weight a text is set in, and a rare letter is in the face of the
+  others beside it. The whole ones are read ahead once the file is open, and
+  handed to a presentation, whose slides' small pictures aren't drawn again as
+  a face comes, unless the line saves data or is slow. A spreadsheet's cells
+  and its print have the whole ones. Where files are chosen, the fonts most
   files in the screen's language need are read ahead (`readAhead`): its
   script's face and the faces as wide as Calibri, Arial and Times New Roman;
   and the engines, the kind's of a home first, one after another and each
@@ -156,9 +173,12 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   boxes: the engine is handed a face of blank letters made in the page, the
   heaviest there is, which it looks for a letter in last
   (`ui/waiting-face.js`); one that can't be had shows as the box it is. The
-  face of the first of Korean, Japanese and Chinese the browser is set to is
-  read ahead once a file is open, as is the emoji's as its window opens
-  (`control.wordsSoon`).
+  presentations and the spreadsheet write down a letter still being put
+  together — Korean, Japanese, Chinese — as they take a font, so it is taken
+  from them for as long, and given back before the next key
+  (`ui/font-handed.js`). The face of the first of Korean, Japanese and Chinese
+  the browser is set to is read ahead once a file is open, as is the emoji's as
+  its window opens (`control.wordsSoon`).
 - Emoji Word wrote (`ui/word-emoji.js`): Word keeps an emoji it put in itself
   twice, in a form of its own and as text, and the font it is in so too. The
   word processor reads the text but not the font, which a save left out of the
@@ -174,25 +194,47 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   and it goes back through Leafen's save in its own format (a save over a
   newer version offers overwrite, save as a copy or open the latest). The
   bar says what Leafen has (`ui/saving.js`): an engine counts its document
-  saved the moment it hands it over. An export to PDF prints (the engines'
+  saved the moment it hands it over. Ctrl+S is the bar's Save too, and not the
+  engine's: with a comment being written the word processor let its card go at
+  the key and saved nothing (`ui/writing-done.js`). An export to PDF prints (the engines'
   Print hands one over too); other exports and copies download through
   Leafen (`downloadFile`, at the person's press), and a Leafen without
   downloads for apps says where to get the file. The word processor's and
   the spreadsheet's Print (and the spreadsheet's Ctrl+P) load the PDF they
   make in a hidden frame of the page to print it, which the app's frame
   can't: the page takes that PDF and Leafen prints it (`ui/craft-host.js`).
-  The spreadsheet's PDF sets every letter its standard fonts lack in one
-  font it doesn't embed, of the Chinese collection (Adobe-GB1), full-width:
-  it has no Hangul and lacks the kanji and traditional characters outside
-  the simplified set, so those printed blank, and Cyrillic and Greek came
-  out an em apart, Thai and Devanagari not at all. Before Leafen prints it,
-  each such letter is set in the first of these fonts that has it: Noto
-  Sans KR (Hangul, kana, its eight thousand han characters, Cyrillic, much
-  of Greek), then Noto Sans (Latin, Greek and Cyrillic whole), Noto Sans
-  Thai and Noto Sans Devanagari — a word of Latin, Greek or Cyrillic in the
-  first that has all of it — the part of the font the text draws embedded
-  at the font's own widths, each line kept where its cell's alignment puts
-  it, its underline and strikethrough moved and shortened with its text
+  The spreadsheet's PDF is set in the standard fonts, not embedded, and
+  measured by them: Helvetica is a tenth wider than the face Calibri is drawn
+  in, so a column fitted to its words on the screen had its last letters cut
+  off, a number lost digits it has room for, and a cell on several rows had
+  more of them. Before Leafen prints it, each cell's text is set anew in the
+  faces it is drawn in on the screen (`ui/font-files.js` `cellsDrawnIn`), the
+  part of each the text draws embedded, at its own widths and as closely
+  kerned. The engine clips each cell's text to the cell, so a block of text is
+  found its cell by its place: the print preview says which columns and rows a
+  page prints, and the workbook as JSON how wide and high they are and what
+  each cell's font, alignment and format are (`ui/pdf-blocks.js`,
+  `ui/pdf-book.js`). By the rules the engine draws the screen by, tried
+  against it on the screen, a number in the General format has the digits its
+  cell has room for and a text is broken into the same rows
+  (`ui/sheet-words.js`); it stands at its cell's start, middle or end again,
+  what an accounting format fills its cell with between, its underline and
+  strikethrough along it (`ui/pdf-set.js`, `ui/pdf-kit.js`). A bold or italic
+  cell is set in the bold and italic faces, which are a little wider than the
+  plain one the screen thickens and slants, and made narrower where they have
+  no room. A letter those faces lack goes in the first of these that has it:
+  Noto Sans KR, Noto Sans, Noto Sans Thai and Noto Sans Devanagari.
+  Text of no cell — a chart's, a page's head and foot, the row and column
+  headings — and that of a sheet this can't place (one laid out from the
+  right) stays where the engine put it, in the Liberation face as wide as its
+  standard font. The engine sets every letter those fonts lack in one more, of
+  the Chinese collection (Adobe-GB1), full-width: it has no Hangul and lacks
+  the kanji and traditional characters outside the simplified set, so those
+  printed blank, and Cyrillic and Greek came out an em apart, Thai and
+  Devanagari not at all. Such a letter outside a cell goes in the first of
+  the four fonts above that has it — a word of Latin, Greek or Cyrillic in the
+  first that has all of it — each line kept where its alignment puts it, its
+  underline and strikethrough moved and shortened with its text
   (`ui/cff-font.js`, `ui/pdf-embed.js`, `ui/pdf-lines.js`). The letters are
   set one after another as each font draws them alone, but Devanagari and
   Thai, whose letters join, reorder and stack, as the font's own rules shape
@@ -205,17 +247,17 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   none has is set in the Korean collection (Adobe-Korea1) if its run has
   Hangul, else the Japanese one (Adobe-Japan1) if it has kana or is a
   Japanese kanji outside the simplified set, else it stays in the Chinese
-  one — all in an update appended to the PDF (`ui/pdf-fonts.js`). The
-  fonts are read the first time a sheet prints. The engine
-  sets those letters in one face, a bold or italic cell's too, though it
-  sets the cell's other letters in the standard fonts' bold and oblique
-  faces: a run takes the style its cell's standard-font letters show, or,
-  for a cell with none (a word of Hangul alone), the style the engine's
-  print preview and its HTML of the active sheet (its workbook as JSON when
-  the print holds another sheet) give the cell of that text
-  (`ui/pdf-cells.js`). A bold run is set in the fonts' bold faces, read the
-  first time a print has one, its letters they lack filled and outlined;
-  an italic one leans 12°, as the oblique faces do. The spreadsheet counts what is being typed into
+  one — all in an update appended to the PDF (`ui/pdf-fonts.js`,
+  `ui/pdf-pieces.js`). The fonts are read as a sheet first needs them; those
+  with TrueType outlines are embedded with the same outlines as CFF has them
+  (`ui/latin-face.js`). The engine sets the letters its standard fonts lack in
+  one face, a bold or italic cell's too, though it sets the cell's other
+  letters in the standard fonts' bold and oblique faces: a run takes the style
+  the standard-font letters beside it show, or, with none (a word of Hangul
+  alone), its cell's (`ui/pdf-cells.js`). A bold run is set in the fonts' bold
+  faces, read the first time a print has one, its letters they lack filled and
+  outlined; an italic one with no italic face leans 12°, as the oblique faces
+  do. The spreadsheet counts what is being typed into
   a cell only once the cell is entered, and its Save does nothing until
   then, so the page holds it as not saved and enters the cell before saving
   (`ui/cell-editing.js`). A save the page makes by itself ends no cell: it is
@@ -234,19 +276,67 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   the notes only as their pane is left, and say nothing of it till then: it is
   told as a change as it is written, and put in before whatever saves, shows or
   prints the file, the caret and what was chosen where they were
-  (`ui/notes-kept.js`). The field in their pane is as tall as its words, and
+  (`ui/notes-kept.js`). Each such putting in is a step of the engine's, and a
+  file is kept on the device several times a second as it is typed in: what is
+  written till a rest is one step to undo all the same (`ui/one-step.js`). The
+  field in their pane is as tall as its words, and
   under it nothing takes a press: one there is given at the field's foot
   (`ui/notes-pane.js`).
+- Safari on a Mac, and the Mac app with it, tells of no letter being put
+  together in Korean: each key writes its letter over the one before it, in the
+  engine's hidden box. The engines empty that box as a cell begins to be typed
+  in, as Shift goes down and as the notes are put in the file, and the letter
+  came apart (나라 as ㄴㅏ라, 있다 as 이ㅆ다): it stays in the box, and the engine
+  takes the one it wrote back once another is written over it
+  (`ui/letter-kept.js`).
 - A field of the engines' own takes Ctrl+U, K, H and W as a terminal does, and
   takes words away by them: what was in a slide's notes before the caret, an
   entry not yet in its cell. They go to the engine only where no such field is
   written in (`ui/pane-keys.js`).
+- The spreadsheet passes over ⌘B, ⌘I, ⌘U and ⌘⇧X while a cell is being written
+  in, and knows ⌘⇧X on a Mac alone. The keys do what the toolbar's buttons do:
+  the cell being written in, or those chosen, have the look, and a protected
+  sheet's refusal is told. The engine gives a look to a whole cell, and has no
+  way to give one to the letters typed next alone (`ui/cell-looks.js`).
+  With a chart, a picture or a shape chosen over the cells, the engine goes on
+  taking the keys that are for cells for the one chosen before, behind it or
+  out of sight: ⌘B made it bold, ⌘9 hid its row, and a letter began to write
+  over it. There a look goes to the cell with a chart chosen, which is let go
+  of for the cell to be seen, and to nothing with a picture or a shape; what
+  else a key does to cells it doesn't, and says so, and a letter goes nowhere.
+  Once another cell is chosen, by a name, by finding or by a key, or the
+  formula bar is pressed, it is let go of, and what is typed goes there; the
+  engine keeps it chosen, and would have it seen so (`ui/over-cells.js`). The
+  office's toolbar and menus go by the same. After a press that may be on one,
+  or a double press, which opens what it is on, what is typed waits till the
+  engine has drawn whose it is: the cell behind had it, over what it held.
+- What is written in a cell is entered by a press on another cell alone. By any
+  other the engine left it open and took the keys from it, and what was typed
+  next went nowhere: by the letters of the columns, the numbers of the rows and
+  the button for a new sheet it is entered too, and by a bar or an empty place
+  it is written on. The right button does what the left does there first, and
+  then brings the menu of what is chosen by then; in a formula that takes a cell
+  next it puts the cell in, and brings none (`ui/pressed-while-writing.js`).
 - After a press on what isn't a document's words (a picture's or a table's
   handle, a column's line, the scroll bar, a comment's card) the engine's
   canvas has the browser's keys and reads no words: the document is given them
   back, what is chosen left as it is, unless one of the engine's windows, a
   comment being written or a field of the page's has them
   (`ui/keys-after-press.js`).
+- The bars a file is scrolled by are drawn on the engine's canvas, which took
+  the keys as they were pressed: a comment in the page's own card, the words
+  looked for or the file's name ended there, and what was typed on was written
+  in the file. Whatever of the page's has the keys keeps them (`ui/bars.js`).
+- The word processor's own boxes, a comment's card and the list of them all,
+  have the keys only while they are drawn, and till anything else is pressed:
+  what was typed on after the document was scrolled was dropped, or written
+  over the words commented on. The box is pressed where its caret was, and
+  brought back into view with the next key, once the scrolling is over; what is
+  typed meanwhile waits (`ui/written-beside.js`). The last card of many close
+  together is put under the view's foot, where nobody sees what is typed: the
+  first key brings it in sight. Words typed right before a
+  letter put together out of several keys are drawn first: a drawing with both
+  in it drops them from such a box (`ui/late-keys.js`).
 - A press on the body of a document's page goes into the body, whatever note,
   header or footer is being written: the engine looks for the place pressed in
   what the caret is in alone, so the caret is put in the body first
@@ -268,28 +358,47 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   all that the mouse came past, a slide's whole notes, or took a shape along. A
   move made with the button up waits for the end of the press now, and the press
   goes before its end (`ui/moves-in-order.js`, `ui/press-on-words.js`).
-- The browser tells of a finger as a pointer and as a touch, and the
-  presentations count the two for a double press where both come in one drawing:
-  what was typed after one press took the place of a word. They hear of a finger
-  as the touch alone, and draw it before it is let go of (`ui/finger-once.js`);
-  a finger's press on a shape's words puts the caret there as the mouse's does
+- The browser tells of a finger as a pointer and as a touch, and the engines
+  count the two for a double press where both come in one drawing: on a slide
+  what was typed after one press took the place of a word, and two presses chose
+  a document's paragraph and seldom opened a cell. They hear of a finger as the
+  touch alone, and draw it before it is let go of (`ui/finger-once.js`); a
+  finger's press on a shape's words puts the caret there as the mouse's does
   (`ui/press-on-words.js`).
+- A finger that went over a document or a presentation was taken for the mouse
+  with its button down: it chose the words it came past, took a picture along or
+  gave the slides another order, and scrolled nothing. The engines have a
+  finger's press only once it is known for one, and one that goes on turns the
+  wheel where that scrolls: a document's pages, a slide larger than its view,
+  the slides in their list or in rows, their notes. What is chosen goes with the
+  finger still, and one that rests on a word chooses it. Two fingers zoom as far
+  as they go apart (`ui/finger-scrolls.js`); a spreadsheet's engine does all of
+  this itself.
 - The engines turn by the wheel what is under the mouse where they last heard it
-  move, and in a file just opened never did: they are told where it is first
-  (`ui/presses-as-made.js`).
+  move, and in a file just opened never did: they are told where it is first,
+  and after a press of the page's own (`ui/presses-as-made.js`).
 - The word processor brings the caret back into its view with nearly every
   command, one that only asks something too, and the office asks as a document
   is written in and saved: where the caret is out of view, a question is given
   between two scrolls drawn in one go, so that a person reads on where they
-  scrolled to (`ui/view-kept.js`).
+  scrolled to (`ui/view-kept.js`). What the page presses in the view itself, as
+  the card a comment is written on in, it presses between two such questions
+  and never in the middle of one.
 - On a Mac the word processor and the presentations take ⌘ and an arrow for
   Ctrl and an arrow, and ⌥⇧ and an arrow for a heading's level: each is given
   to them as the key they do what a Mac does by (`ui/mac-arrows.js`). ⌥ and Alt
   themselves they aren't told of (`ui/alt-keys.js`).
+- An engine does what a shortcut says and leaves it to the browser all the
+  same, which goes back a page by ⌘[ and gives the keys to the address by ⌘L.
+  The browser is kept from those of each engine's list (`ui/own-keys.js`;
+  `ui/engine-keys.js`, made of the command table by
+  `office-web/scripts/engine-keys.mjs`), by the rule the office's menus go by
+  (`shared-web/src/editorsKeys.js`): not from copying and pasting, which
+  it does only as the keys are pressed, nor from its whole screen.
 - What a sheet's protection allows goes back as the file had it
   (`ui/sheet-protection.js`): the spreadsheet's engine writes objects, links
   and scenarios shut, whatever the file said of them.
-- The word processor's web build (0.21.0) asks its own clipboard for what a
+- The word processor's web build (0.22.0) asks its own clipboard for what a
   paste brings and has nothing in it, and the presentations' (0.20.0) pastes
   twice, its own last copy and what the browser brings: the words and HTML of
   the browser's paste event go to the engine's paste command instead, once
@@ -298,25 +407,45 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   page —: the same file has the engine's Insert › Picture put it in, over the
   cells in a spreadsheet. Words that bring a picture of themselves along, as
   office apps copy them, stay words.
+- A picture let go over the page is put in as one pasted is: the word
+  processor put it in place of the picture put in before it, and the
+  spreadsheet opened it as a workbook of its own, in front of the file's. And
+  a photo goes in upright whichever way it comes, the engines' own ribbon
+  among them: they take its pixels and not the mark its camera leaves of which
+  way up it was held (`ui/pasting.js`, `shared-web/src/uprightPicture.js`).
 - A paragraph pressed three times is chosen with its end, and the word
   processor and the presentations write over that too: the next paragraph was
   drawn up to what was typed. What is typed, put together, pasted or put in by
-  a menu over one chosen so leaves its end (`ui/chosen-by-press.js`);
-  deleted, cut and copied it goes whole, and one pasted whole takes its place
-  whole. So does the space after a word pressed twice, which the word
-  processor chooses with it. A shortcut of Ctrl and Alt is none of these: only
-  AltGr, which a computer may tell so, writes a letter (`ui/alt-gr.js`).
+  a menu over one chosen so, a line or a column break among them, leaves its
+  end (`ui/chosen-by-press.js`); a page's break ends it itself. Deleted, cut
+  and copied it goes whole, and one pasted whole takes its place whole. So
+  does the space after a word pressed twice, which the word processor chooses
+  with it. A shortcut of Ctrl and Alt is none of these: only AltGr, which a
+  computer may tell so, writes a letter (`ui/alt-gr.js`).
+- What comes while a paste, a copy or a cut is on its way waits for it, and is
+  given in its order (`ui/keys-held.js`): presses as many in a row as the
+  person made (`ui/presses.js`), and what is typed after them once all else
+  that is done of them is. As the page is left all of it is given at once, and
+  what something had asked the engine first is done unasked: the engine
+  answers nothing more by then, not even with a picture made for it. The
+  browser's keys stay in the box the engine reads typing from all the while:
+  between two places that take words it had them on its canvas and back, which
+  parted a syllable being put together (`ui/box-keeps.js`).
 - In the presentations the first press on a shape's words, a cell's or those of
   a shape in a group only chose it, and what was typed took the place of all of
   them. It puts the caret where it was pressed, as in a text box; beside the
   words and on the edge the shape is chosen, and dragged it is moved
   (`ui/press-on-words.js`).
-- Words chosen in a document or in a presentation's text aren't dragged
-  elsewhere yet. What does so is here and not turned on (`ui/dragged-words.js`,
-  with `ui/moved-words.js`, `ui/one-step.js` and `ui/copied-before.js`; the
-  studio's is `../hwp-viewer/studio-drags.js`): it keeps every press from the
-  engines till it knows what is pressed, and more that goes by a press is to be
-  looked at with it first.
+- Words chosen in a document or in a presentation's text are dragged elsewhere
+  in it: the engines took the press on them for one more press, and chose what
+  was dragged over. A press where they stand, and no other, is kept from them
+  while the button is down (`ui/dragged-words.js`). Not moved, it is theirs as it
+  is let go of, and nothing is asked of them first: having asked, they chose the
+  words again after the press, and the next letter took their place. Moved, a
+  caret of the page's own shows where the words would go, and the engines' cut
+  and paste move them (`ui/moved-words.js`): one step to undo and to do again
+  (`ui/one-step.js`), and nothing of it is on the clipboard
+  (`ui/copied-before.js`).
 - The presentations' engine takes each Korean syllable for a word. Pressed
   twice, a word with Korean in it is chosen whole, with its ending and its
   numbers, and the keys that go, choose and delete by the word go by it
@@ -395,7 +524,13 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   still in view — the paragraph, the sheet and its cells, the slide
   (`ui/handover.js`), and the keys go where the person had pressed in it
   (`ui/pressed-place.js`): the cell, the place in the paragraph, the object of
-  the slide. What they typed meanwhile goes in there first, each word where it
+  the slide. The drive's office screens, whose light view stands where the
+  editor will, scroll the editor to what is read, line for line and row for
+  row, its caret and chosen cell left be (`ui/read-place.js`). Words picked
+  meanwhile, some of a paragraph's or of several, and a sheet's cells dragged
+  over are picked in the editor too, and Delete, a letter, a shortcut and a cut
+  are done to them alone; where the editor can't have them so, to nothing.
+  What they typed meanwhile goes in there first, each word where it
   was typed (`ui/typed-ahead.js`, by `ui/keptKeys.js` and `ui/editorTakes.js`,
   the office's own, kept in `shared-web/src`); where the place isn't to be found it waits, and the bar
   says so, till the editor is pressed. It counts as unsaved from its first
@@ -462,26 +597,38 @@ connects where frames have no origin, as an app's frame in Leafen has none.
   take it by no command, have it written there as they start, under the page's
   own cover (`ui/comment-names.js`). A presentation's file has each comment
   twice, and the older of the two, which other programs read, says when it was
-  written by this device's clock (`ui/comment-times.js`). In a document
+  written by this device's clock (`ui/comment-times.js`). A file says the
+  account each comment was written by, its number and nothing else of it
+  (`ui/comment-writers.js`), and what someone said is theirs to take away: the
+  engines' own lists of the comments let anyone, so what was done there to
+  another's is put back (`ui/their-comments.js`). In a document
   the word processor counts the marks a comment begins and ends at as letters
    nobody sees: a key that goes by letters is put past them first, and what is
    taken out or written over from before a comment's words on into them, or from
    them on, leaves the comment on the rest of them (`ui/comment-marks.js`, which
    has what goes from `ui/marked-letters.js`), undone as one
    (`ui/steps-together.js`); and a comment left with one of its two all the same
-   is saved with both (`ui/comment-ends.js`). It writes a link,
+   is saved with both (`ui/comment-ends.js`). One whose words are all taken out
+   stays with the engine, for them to be put back, and goes into no file, with
+   the answers to it (`ui/loose-comments.js`). Nor does the picture of the first
+   page a file may have, which the engine would take along as it was before the
+   changes (`ui/first-page-picture.js`). It writes a link,
    a new table, a note, a caption, a header's words and a heading by the name
    of a style alone; the engine is handed a file with those styles, and a save
    has the ones its text uses, or points at the file's own of that name, as a
    word processor in another language numbers its styles
-   (`ui/built-in-styles.js`). The engines name
+   (`ui/built-in-styles.js`). A presentation's table that names no style has
+   no lines; its engine takes it for one of the style "Table Grid", so it is
+   handed the file with those tables naming the style that has nothing, and a
+   save has them name none again (`ui/unstyled-tables.js`). The engines name
   themselves in a file, as the program that made it and as a theme nobody
   has named; a save has Leafen's name there (`ui/own-names.js`). What
   the spreadsheet's own windows would write over what someone else said on a
   cell goes under it as a reply (`ui/said-on-cells.js`). The word
   processor's Zotero tab is hidden — its commands reach the Zotero desktop
   app, which the frame can't —, and so is its tabs' Share button, which opens
-  the engine's own export where the page shares the file, and a document the engines' File › New (or
+  the engine's own export where the page shares the file, the presentations'
+  own presenter window stays shut as a slideshow starts, and a document the engines' File › New (or
   one of its templates) opens beside the page's file closes as it opens,
   with a word on making new documents from Leafen's Library → Documents
   (`ui/engine-fit.js`).
@@ -500,7 +647,9 @@ to storytold; each build keeps those it was built with in `leafen-changes/`);
 the About window's credits are the tag's, as the
 release's refreshed list isn't kept. The other fonts were taken from their
 release archives as they are (each archive's SHA-256 in
-`scripts/vendored-libraries.json`) — those of the scripts beside Latin,
+`scripts/vendored-libraries.json`), but for those in a `common/`, which
+`node office-editor/build-common-fonts.mjs <python with fontTools>` makes of
+the whole ones beside them — those of the scripts beside Latin,
 Noto Sans Thai and Noto Sans Devanagari as their releases publish them on
 `notofonts/notofonts.github.io` (commit
 `a8831931a4448acfd28a3a2f21b128146e83a3a4`, each file's version the
@@ -508,18 +657,18 @@ release's):
 
 | Folder | From | Kept |
 | --- | --- | --- |
-| `wordcraft-web-0.21.0` | WordCraft's tag `v0.21.0` (commit `261c6192c03d90fe6de6ca2ccd4beae37f865159`), with craft-i18n `02f5956811881daad9ea25c87501671b1e140a97` and craft-fonts `b076417b5880bd4154bd22f00695b1d28c6bea83`, with the patches in `craft-patches/wordcraft/` (0001 to 0005) and, on craft-i18n, `craft-patches/craft-i18n/` (0001 and 0002), listed in `craft-patches/README.md` | the glue module and its snippet as built, the WebAssembly zstd-compressed, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE`, `ATTRIBUTION.md` and the licenses of the fonts it carries (`licenses/`), and the patches (`leafen-changes/`) |
+| `wordcraft-web-0.22.0` | WordCraft's tag `v0.22.0` (commit `e059dd7ec2d5477a367195d7789ad085a39a8368`), with craft-i18n `02f5956811881daad9ea25c87501671b1e140a97` and craft-fonts `b076417b5880bd4154bd22f00695b1d28c6bea83`, with the patches in `craft-patches/wordcraft/`, on craft-i18n those in `craft-patches/craft-i18n/` and on craft-libs those in `craft-patches/craft-libs/`, listed in `craft-patches/README.md` | the glue module and its snippet as built, the WebAssembly zstd-compressed, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE`, `ATTRIBUTION.md` and the licenses of the fonts it carries (`licenses/`), and the patches (`leafen-changes/`) |
 | `gridcraft-web-0.20.0` | GridCraft's tag `v0.20.0` (commit `fc9fd456b70041e7beced6d295085b83349c3ea3`), with the patches in `craft-patches/gridcraft/` (0001 to 0015, listed there) | the glue module and its snippet as built, the WebAssembly zstd-compressed, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE` and `ATTRIBUTION.md`, and the patches (`leafen-changes/`) |
 | `deckcraft-web-0.20.0` | DeckCraft's tag `v0.20.0` (commit `99f845c691382f9d6e38d224cd19b617ac49096d`), with the patches in `craft-patches/deckcraft/` (0001 to 0008, listed there) | the same, and the patches (`leafen-changes/`) |
-| `noto-sans-kr-2.004` | Noto Sans KR Regular and Bold from `notofonts/noto-cjk` at `Sans2.004` (SIL OFL 1.1) | the two OpenType files zstd-compressed, with the license, for the Hangul and Chinese characters of documents and presentations, of a spreadsheet's cells and of its print |
-| `noto-serif-kr-2.003` | Noto Serif KR Regular and Bold from `notofonts/noto-cjk` at `Serif2.003` (SIL OFL 1.1) | the same, for files written mostly in a Korean face with serifs |
+| `noto-sans-kr-2.004` | Noto Sans KR Regular and Bold from `notofonts/noto-cjk` at `Sans2.004` (SIL OFL 1.1) | the two OpenType files zstd-compressed, with the license, for the Hangul and Chinese characters of documents and presentations, of a spreadsheet's cells and of its print; and both with their most used letters alone (`common/`), which say Medium and SemiBold; the license, reserving no name, lets them go by the family's |
+| `noto-serif-kr-2.003` | Noto Serif KR Regular and Bold from `notofonts/noto-cjk` at `Serif2.003` (SIL OFL 1.1) | the same, `common/` too, for files written mostly in a Korean face with serifs |
 | `carlito-1.104` | Carlito from `google/fonts`' `ofl/carlito` at commit `605c9f29dd57` (SIL OFL 1.1, Reserved Font Name Carlito) | its four TrueType files as published, only zstd-compressed, with `OFL.txt` as the license, for Calibri |
 | `caladea-1.001` | Caladea from `google/fonts`' `ofl/caladea` at commit `13c010f76605` (SIL OFL 1.1) | the same, for Cambria, and for Georgia and the fonts like it |
 | `liberation-2.1.5` | Liberation Sans, Serif and Mono from `liberationfonts/liberation-fonts`' release 2.1.5 (SIL OFL 1.1, Reserved Font Name Liberation) | their twelve TrueType files as published, only zstd-compressed, with the release's `LICENSE`, for Arial, Times New Roman and Courier New, and for Garamond and Consolas |
 | `noto-sans-2.015` | Noto Sans Regular and Bold from `notofonts/latin-greek-cyrillic`'s release `NotoSans-v2.015` (SIL OFL 1.1) | the two static unhinted OpenType files of the release archive zstd-compressed, with its license, for Verdana, Tahoma and the fonts like them and for the spreadsheet's print |
 | `noto-sans-thai-2.002` | Noto Sans Thai Regular and Bold from `notofonts/thai`'s release `NotoSansThai-v2.002` (SIL OFL 1.1) | the same, and the static unhinted TrueType files zstd-compressed for the word processor's Thai |
 | `noto-sans-devanagari-2.007` | Noto Sans Devanagari Regular and Bold from `notofonts/devanagari`'s release `NotoSansDevanagari-v2.007` (SIL OFL 1.1) | the same, and the static unhinted TrueType files zstd-compressed for the word processor's Devanagari |
-| `noto-sans-jp-2.004` | Noto Sans JP Regular and Bold from `notofonts/noto-cjk` at `Sans2.004` (SIL OFL 1.1) | the two OpenType files zstd-compressed, with the license, for Japanese |
+| `noto-sans-jp-2.004` | Noto Sans JP Regular and Bold from `notofonts/noto-cjk` at `Sans2.004` (SIL OFL 1.1) | the two OpenType files zstd-compressed, with the license, and `common/`, for Japanese |
 | `noto-sans-sc-2.004` | Noto Sans SC Regular and Bold, the same | the same, for Chinese |
 | `noto-sans-tc-2.004` | Noto Sans TC Regular and Bold, the same | the same, for Taiwan's, Hong Kong's and Macao's Chinese |
 | `noto-naskh-arabic-2.021` | Noto Naskh Arabic Regular and Bold, release `NotoNaskhArabic-v2.021` of `notofonts/arabic` (SIL OFL 1.1) | the static unhinted TrueType files zstd-compressed, with the release's `OFL.txt`, for Arabic |
@@ -552,5 +701,6 @@ at (1.0.46): the server sends the bytes kept to a browser that unpacks zstd
 and the WebAssembly unpacked, gzipped, to one that doesn't
 (`internal/keptzstd`). The fonts are kept so too (1.0.50): 52.5 MB where
 gzip made them 58.5 — Noto Serif KR's two faces 10.3 MB where they were 12.0
-—, and the app reads them by their own names, as the server answers them. Each build's page and icon stay out:
+—, and the app reads them by their own names, as the server answers them;
+those with their most used letters alone are 13.5 MB more. Each build's page and icon stay out:
 the app has its own page.

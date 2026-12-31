@@ -10,7 +10,7 @@ import { CloseIcon } from "@leafen/shared-web/icons";
 import { ownPlaceLink } from "@leafen/shared-web/ownPlaces";
 import { anotherDriveFrame, letDriveFrameGo } from "./driveFrame";
 import { t } from "./i18n";
-import { toastFor } from "./motion";
+import { takenBackFor } from "./motion";
 import "./drive-notice.css";
 
 /** What is said, whether the drive can undo it, and the drive's place it tells of. */
@@ -59,7 +59,7 @@ export function finishDriveFrame(frame: HTMLIFrameElement, notice: Notice | null
     if (told.closed) finished += 1;
     if (told.notice) {
       const left = { text: told.notice, undo: Boolean(told.closed && told.undo), place: told.place };
-      if (told.undone) window.setTimeout(() => void (now?.notice === left && show(frame, null)), toastFor);
+      if (told.undone) window.setTimeout(() => void (now?.notice === left && show(frame, null)), takenBackFor);
       return show(frame, left);
     }
     letGo(frame);

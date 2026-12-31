@@ -63,6 +63,11 @@ const names = `
   darkRedBerry3 darkRed3 darkOrange3 darkYellow3 darkGreen3 darkCyan3 darkCornflowerBlue3 darkBlue3 darkPurple3 darkMagenta3
 `.trim().split(/\s+/u);
 const nameOf = (at: number) => t(`colour.name.${names[at]}` as MessageKey);
+/** What a colour, RRGGBB, is called: its name in the palette, else as it is written. */
+export const colourCalled = (colour: string): string => {
+  const at = rows.flat().indexOf(colour);
+  return at < 0 ? `#${colour}` : nameOf(at);
+};
 
 const keptOwn = "leafen:office:customColours";
 /** The colours the person made their own, newest first, in the Custom row. */
@@ -76,9 +81,9 @@ function ownColours(): string[] {
 }
 const keepOwn = (colour: string) => window.localStorage.setItem(keptOwn, JSON.stringify([colour, ...ownColours().filter((one) => one !== colour)].slice(0, 8)));
 
-export function Colours({ none, noneLast, current, theme, gradient, onPick }: {
+export function Colours({ none, noneLast, current, theme, gradient, gradientOff, onPick }: {
   none?: MessageKey; noneLast?: boolean; current?: string | null; theme?: "sheets" | "slides";
-  gradient?: (gradient: Gradient) => void; onPick: (colour: string | null) => void;
+  gradient?: (gradient: Gradient) => void; gradientOff?: boolean; onPick: (colour: string | null) => void;
 }) {
   const [tab, setTab] = useState<"solid" | "gradient">("solid");
   const themed = theme ? fileTheme() : null;
@@ -104,7 +109,9 @@ export function Colours({ none, noneLast, current, theme, gradient, onPick }: {
   const tabs = gradient && (
     <div className="colour-tabs" role="tablist">
       {(["solid", "gradient"] as const).map((one) => (
-        <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)}>{t(one === "solid" ? "colour.solid" : "colour.gradient")}</button>
+        <button key={one} type="button" role="tab" aria-selected={tab === one} disabled={one === "gradient" && gradientOff} onClick={() => setTab(one)}>
+          {t(one === "solid" ? "colour.solid" : "colour.gradient")}
+        </button>
       ))}
     </div>
   );

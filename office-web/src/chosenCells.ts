@@ -10,6 +10,12 @@ export type Chosen = { anchor: Spot; focus: Spot };
 /** Two rows and two columns of a table, the first first: where its cells chosen begin and end. */
 export type Cells = { table: number[]; rows: [number, number]; columns: [number, number] };
 
+/** Whether a place comes before another of the same story. */
+export function earlier(one: Spot, other: Spot): boolean {
+  const at = one.path.findIndex((step, n) => step !== other.path[n]);
+  return at < 0 ? one.path.length < other.path.length || one.off < other.off : one.path[at] < (other.path[at] ?? -1);
+}
+
 /** The cells two places are in, of the innermost table that has both, as from the first row and column to the last; null outside one. */
 export function cellsBetween({ anchor, focus }: Chosen): Cells | null {
   if (JSON.stringify(anchor.story) !== JSON.stringify(focus.story)) return null;

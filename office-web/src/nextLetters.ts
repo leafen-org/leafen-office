@@ -3,9 +3,9 @@
 // ever written in, between two Korean letters — ⌘B, a size, a font or a colour did nothing, and what was written went on
 // as it was. There the look is held here, and given to the first letters written: they have it as soon as the engine has
 // them, one put together of several keys as it ends, and what comes after goes on in theirs. Whatever is typed meanwhile
-// waits (held.ts), so nothing overtakes it. Till then the toolbar shows the look as on; another key than a letter's, a paste
-// or a press on the slide lets go of it, and an undo takes only it back.
-import { imeComposing } from "@leafen/shared-web/fieldKeyBoundary";
+// waits (held.ts), so nothing overtakes it. Till then the toolbar shows the look as on, on the next line too where Enter
+// comes first; another key, a paste or a press on the slide lets go of it, and an undo takes only it back.
+import { fieldEnter, imeComposing } from "@leafen/shared-web/fieldKeyBoundary";
 import { endLetter, letterInDocument } from "./composing";
 import type { Call, Control } from "./engineCalls";
 import { keysWait, tellPaste } from "./held";
@@ -75,8 +75,8 @@ export type NextLetters = Control & {
   lets: () => boolean;
 };
 
-/** `seen` answers what the engine's window shows. */
-export function nextLetters(engine: Control, seen: () => Promise<unknown>): NextLetters {
+/** `seen` answers what the engine's window shows; `giving` is told of the commands that give letters just written their look, one undo with them. */
+export function nextLetters(engine: Control, seen: () => Promise<unknown>, giving: (calls: Call[]) => void = () => undefined): NextLetters {
   const on = new Map<string, Held>();
   /** Where the look is held for, the caret. */
   let at: Words | null = null;
@@ -143,11 +143,23 @@ export function nextLetters(engine: Control, seen: () => Promise<unknown>): Next
       if (same(now, { ...from, anchor: end, caret: end })) {
         // All in one drawing: what is chosen for it is never seen, and nothing typed comes in between.
         const all: Call[] = [["text.select", { anchor: from.caret, caret: end }], ...calls, ["text.select", { anchor: end, caret: end }]];
+        giving(all);
         await Promise.all(all.map(([command, params]) => engine.execute(command, params))).catch(() => undefined);
       }
       break;
     }
     letGo();
+  };
+  /** Holds the look for the line Enter goes on to, once the engine is there; anywhere else it is let go of. */
+  const goOn = async () => {
+    const from = at, inText = (words: Words) => ({ ...words, anchor: 0, caret: 0 });
+    for (let left = tries; from && left > 0; left--) {
+      const now = await wordsNow();
+      if (same(now, from)) continue;
+      if (now && same(now.anchor, now.caret) && same(inText(now), inText(from))) at = now;
+      else letGo();
+      break;
+    }
   };
   const wrote = (text: string | null) => (text && at ? void work(() => give(letters(text))) : undefined);
 
@@ -185,8 +197,9 @@ export function nextLetters(engine: Control, seen: () => Promise<unknown>): Next
         event.stopImmediatePropagation();
         if (undoes) return (letGo(), turned());
         const { target } = event;
-        // A letter being put together is the look's before this one, and has it first.
-        void keysWait(endLetter().then(() => work(async () => {
+        // A letter being put together is the look's before this one, and has it first; but one put together as a key that
+        // waited (held.ts) has its turn came after it, and is let go on.
+        void keysWait((event.isTrusted ? endLetter() : Promise.resolve(false)).then(() => work(async () => {
           if ((await turnOn(command as string, {}, true)) !== its) return;
           // In a box of the engine's the keys are its own.
           for (const type of ["keydown", "keyup"]) {
@@ -195,7 +208,8 @@ export function nextLetters(engine: Control, seen: () => Promise<unknown>): Next
             tellPaste(target, again);
           }
         }))).finally(turned);
-      } else if (!letter && !event.metaKey && !event.ctrlKey) letGo();
+      } else if (on.size > 0 && fieldEnter(event) && !event.metaKey && !event.ctrlKey && !event.altKey) void work(goOn).finally(turned);
+      else if (!letter && !event.metaKey && !event.ctrlKey) letGo();
     };
     const written = (event: Event) => inStage(event) && !imeComposing(event as InputEvent) && wrote((event as InputEvent).data);
     const ended = (event: CompositionEvent) => inStage(event) && wrote(event.data);

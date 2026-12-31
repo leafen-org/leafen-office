@@ -21,8 +21,13 @@ const LET_GO_MS = 3_000;
  */
 export type Leaving = {
   settle: () => Promise<boolean>; finish: () => Promise<boolean>; letGo: () => Promise<void>;
-  unsaved: () => Promise<{ bytes: Uint8Array; name: string } | null>;
+  unsaved: () => Promise<Unsaved | null>;
 };
+/**
+ * That, as it goes in a copy: `id` the copy's, which what a page of the file left on this device goes in too (saveNames.ts),
+ * and `copied` told once that is made or waits here to be: nothing of it is kept for the file any more.
+ */
+export type Unsaved = { bytes: Uint8Array; name: string; id: string; copied: () => Promise<unknown> };
 
 export function AccountMenu({ session, leaving }: { session: Session; leaving?: () => Leaving | null }) {
   const [open, setOpen] = useState(false);

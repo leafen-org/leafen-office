@@ -1,12 +1,14 @@
 // A presentation's comments beside its slides, opened by View › Comments › Show all comments and as one is written: the
 // file's own, each with its answers, slide by slide, where the drive's (CommentsPanel.tsx) are outside the file. The
 // engine marks them nowhere on the slide, and its own pane says their times as they are in Greenwich, in English words.
-// Each is answered, resolved, opened again and taken away here, in the file at once, and pressed it has its slide.
+// Each is answered, resolved and opened again here, in the file at once, and taken away by who wrote it, with its answers;
+// pressed it has its slide.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import { PlusIcon } from "@leafen/shared-web/icons";
 import { giveWordsBack } from "@leafen/shared-web/wordsBack";
 import { fileHere } from "./chartLinks";
+import { useWhose } from "./commentWriters";
 import { useDraft, useGoesIn } from "./drafts";
 import { entered } from "./entered";
 import { spokenBundle, t } from "./i18n";
@@ -33,6 +35,7 @@ export function SlideComments({ engine, seen, ran, onAdd, onClose }: {
   onClose: () => void;
 }) {
   const [there, setThere] = useState<SlidesSaid | null>(null);
+  const whose = useWhose();
   const [answers, write] = useWordsBeside(`slides ${fileHere() ?? ""}`);
   const [showResolved, setShowResolved] = useState(false);
   const [failed, setFailed] = useState("");
@@ -116,7 +119,9 @@ export function SlideComments({ engine, seen, ran, onAdd, onClose }: {
                 <button type="button" className="text-button" onClick={() => void act(toComment(engine, comment, ["comment.resolve", { resolved: !comment.resolved }]))}>
                   {t(comment.resolved ? "comments.reopen" : "comments.resolve")}
                 </button>
-                <button type="button" className="text-button" onClick={() => void act(toComment(engine, comment, ["comment.delete", {}]))}>{t("comments.delete")}</button>
+                {whose(comment) !== "theirs" && (
+                  <button type="button" className="text-button" onClick={() => void act(toComment(engine, comment, ["comment.delete", {}]))}>{t("comments.delete")}</button>
+                )}
               </header>
               <p className="comment-text" data-own-words>{comment.text}</p>
               {comment.replies.map((reply, at) => (

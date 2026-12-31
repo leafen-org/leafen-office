@@ -1,7 +1,7 @@
 // The fonts a document's fields are drawn in (field-fonts.js) taken out of what leaves the editor: what is saved, copied
 // or written in another format has the names its text had.
 
-import { inflated } from "./inflate-now.js";
+import { partsNow } from "./parts-now.js";
 import { bytesOf, written, zipped } from "./zip-parts.js";
 
 /**
@@ -75,50 +75,12 @@ export async function inOwnFonts(bytes, name = ".docx") {
   }
 }
 
-const crcTable = Int32Array.from({ length: 256 }, (_, n) => {
-  for (let bit = 0; bit < 8; bit++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
-  return n;
-});
-const sumOf = (bytes) => ~bytes.reduce((sum, one) => crcTable[(sum ^ one) & 255] ^ (sum >>> 8), -1) >>> 0;
-/**
- * A Word file with its fields in its own fonts at this very moment, as the page is left (the office's atOnce.ts):
- * nothing waited for, the parts with fields put in unpacked. Itself where it can't be read so.
- */
+/** A Word file with its fields in its own fonts at this very moment, as the page is left (parts-now.js). */
 export function inOwnFontsNow(bytes) {
   if (!given) return bytes;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), letters = new TextDecoder(), ends = bytes.length - 22;
-  // As the page made it, without a note at its end.
-  if (ends < 0 || view.getUint32(ends, true) !== 0x06054b50) return bytes;
-  const listed = view.getUint32(ends + 16, true), pieces = [], directory = [];
-  let changed = false, from = 0;
-  for (let at = listed, left = view.getUint16(ends + 10, true); left > 0; left--) {
-    const [method, packed, size, title, record] = [view.getUint16(at + 10, true), view.getUint32(at + 20, true), view.getUint32(at + 24, true), view.getUint16(at + 28, true), view.getUint32(at + 42, true)];
-    const next = at + 46 + title + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-    const start = record + 30 + view.getUint16(record + 26, true) + view.getUint16(record + 28, true), held = bytes.subarray(start, start + packed);
-    const plain = !wordPart.test(letters.decode(bytes.subarray(at + 46, at + 46 + title))) ? null : method ? inflated(held, size) : held;
-    const xml = plain && withOwnFonts(letters.decode(plain)), content = xml ? new TextEncoder().encode(xml) : held;
-    const [head, line] = [bytes.slice(record, start), bytes.slice(at, next)];
-    if (xml) {
-      changed = true;
-      for (const [facts, first] of [[new DataView(head.buffer), 8], [new DataView(line.buffer), 10]]) {
-        facts.setUint16(first, 0, true);
-        facts.setUint32(first + 6, sumOf(content), true);
-        facts.setUint32(first + 10, content.length, true);
-        facts.setUint32(first + 14, content.length, true);
-      }
-    }
-    new DataView(line.buffer).setUint32(42, from, true);
-    pieces.push(head, content);
-    directory.push(line);
-    from += head.length + content.length;
-    at = next;
-  }
-  if (!changed) return bytes;
-  const end = bytes.slice(ends);
-  new DataView(end.buffer).setUint32(12, directory.reduce((all, { length }) => all + length, 0), true);
-  new DataView(end.buffer).setUint32(16, from, true);
-  const all = [...pieces, ...directory, end], made = new Uint8Array(all.reduce((so, { length }) => so + length, 0));
-  let put = 0;
-  for (const piece of all) (made.set(piece, put), (put += piece.length));
-  return made;
+  const own = (words) => new Map([...words].flatMap(([name, xml]) => {
+    const anew = withOwnFonts(xml);
+    return anew ? [[name, anew]] : [];
+  }));
+  return partsNow(bytes, (name) => wordPart.test(name), own);
 }

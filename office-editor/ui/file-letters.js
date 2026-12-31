@@ -19,31 +19,39 @@ export const unescaped = (words) => (words.includes("&")
 
 /** What a paragraph's runs say. */
 const runs = /<[wa]:t(?:\s[^>]*)?>([^<]*)<\//gu;
-/** Words that are no run's: a chart's, a formula's, a comment's; the mark before a list's paragraphs, a drawing's of lettering, who wrote a comment or a change. */
+/** Words that are no run's: a chart's, a formula's, a comment's; the mark before a list's paragraphs, an old form's choices, a drawing's of lettering, who wrote a comment or a change. */
 const others = [
-  /<(?:\w+:)?(?:t|v|text|delText|author)(?:\s[^>]*)?>([^<]*)<\//gu, /<w:lvlText\b[^>]*?\bw:val="([^"]*)"/gu, /<a:buChar\b[^>]*?\bchar="([^"]*)"/gu,
+  /<(?:\w+:)?(?:t|v|text|delText|author)(?:\s[^>]*)?>([^<]*)<\//gu, /<w:lvlText\b[^>]*?\bw:val="([^"]*)"/gu, /<a:buChar\b[^>]*?\bchar="([^"]*)"/gu, /<w:listEntry\b[^>]*?\bw:val="([^"]*)"/gu,
   /<v:textpath\b[^>]*?\bstring="([^"]*)"/gu, /\bw:(?:author|initials)="([^"]*)"/gu, /<(?:p|p188):(?:cmAuthor|author)\b[^>]*?\bname="([^"]*)"/gu,
 ];
 
 /**
  * The letters lists', notes' and pages' numbers are counted in, which no part writes: by the names formats go by, a
- * document's (w:numFmt) and a deck's (buAutoNum).
+ * document's (w:numFmt) and a deck's (buAutoNum). A few of each, and among them one that a face with a language's most
+ * used letters alone lacks (common-letters.js) where the format counts in any: it is by these that the whole one is read.
  */
 const counted = [
-  [/^(?:aiueo|iroha)/iu, "あア"], [/^(?:ganada|chosung)/iu, "가ㄱ"], [/^korean/iu, "일"], [/^japanese|^ea1jpn/iu, "一あ"],
-  [/^(?:chinese|taiwanese|ideograph)|^ea1ch/iu, "一"], [/circlechinese/iu, "㊀"], [/^decimalfullwidth|dbperiod$|dbplain$/iu, "１"], [/^thai/iu, "ก"], [/^hindi/iu, "अ"],
+  [/^(?:aiueo|iroha)/iu, "あア"], [/^(?:ganada|chosung)/iu, "가ㄱ"], [/^korean/iu, "일"], [/^koreandigital2$/iu, "一"],
+  [/^japanese|^ea1jpn/iu, "一あ"], [/^japaneselegal/iu, "壱"],
+  [/^(?:chinese|taiwanese|ideograph)|^ea1ch/iu, "一"], [/^ideographlegal/iu, "貳柒"], [/^chineselegal/iu, "贰"],
+  [/circlechinese|^ideographenclosed/iu, "㊀"], [/^decimalfullwidth|dbperiod$|dbplain$/iu, "１"], [/^thai/iu, "ก"], [/^hindi/iu, "अ"],
   [/^(?:arabic(?:alpha|abjad))|^arabic[12]/iu, "أ"], [/^hebrew/iu, "א"], [/enclosedcircle|^circlenum/iu, "①"], [/enclosed(?:fullstop|paren)/iu, "⑴"],
 ];
 const formats = /<w:(?:numFmt|pgNumType)\b[^>]*?\bw:(?:val|fmt)="(\w+)"|<a:buAutoNum\b[^>]*?\btype="(\w+)"/gu;
 /** The letters of the formats named in some words. */
 export const countedIn = (names) => names.flatMap((name) => counted.filter(([format]) => format.test(name)).map(([, letters]) => letters)).join("");
 
+/** Fields that draw what their code says, as a letter in a circle does (EQ), up to where the code ends; and the code's words there, in as many runs as it is. */
+const equations = /<w:instrText(?:\s[^>]*)?>\s*EQ\b(?:(?!<w:fldChar\b)[^]){0,20000}|<w:fldSimple\b[^>]*?\bw:instr="\s*EQ\b[^"]*"/giu;
+const codes = /<w:instrText(?:\s[^>]*)?>([^<]*)<\/|\bw:instr="([^"]*)"/gu;
+
 const matched = (xml, expression) => [...xml.matchAll(expression)].map((found) => unescaped(found.slice(1).find((words) => words !== undefined) ?? ""));
 
 /** A part's words: `runs`, those of its paragraphs, by which a file's letters are counted; and `all`, with everything else drawn of it. */
 export function wordsOf(xml) {
   const said = matched(xml, runs).join("\n");
-  return { runs: said, all: [said, ...others.flatMap((expression) => matched(xml, expression)), countedIn(matched(xml, formats))].join("\n") };
+  const drawnBy = [...xml.matchAll(equations)].flatMap(([equation]) => matched(equation, codes));
+  return { runs: said, all: [said, ...others.flatMap((expression) => matched(xml, expression)), ...drawnBy, countedIn(matched(xml, formats))].join("\n") };
 }
 
 /** The letters of some words, each once: a long document's are few. Not the plain ones every face has. */

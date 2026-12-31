@@ -6,27 +6,25 @@
 // own calls: its pages stand in the place of the version's own while the
 // changes are highlighted, and only there.
 import { editsOf, type Edit } from "./edits";
+import { rowPut, rowsTogether, type Place, type Row, type RowsWritten, type Step } from "./hangulRows";
+import { tablesPaired } from "./tableMatch";
 import { holdBack } from "./heldBack";
 import { drawPages, hangulFile, type HangulFile } from "./read";
 import type { Shown, Version } from "./showEdits";
 
-type Step = { controlIndex: number; cellIndex: number; cellParaIndex: number };
-/** A paragraph of the text, or with a path one in a table's cell or a text box that stands in the text's paragraph. */
-type Place = { section: number; para: number; path?: Step[] };
 /** With its words, and the box it is in, told the same way in any version (edits.ts). */
 type Paragraph = Place & { text: string; box: string };
 type Run = { secIdx: number; paraIdx: number; charStart: number; charX: number[]; x: number; y: number; h: number; parentParaIdx?: number; cellPath?: Step[] };
 type Rect = { pageIndex: number };
 
 /** rhwp's calls for reading a file's paragraphs and writing in it, by their places (rhwp.js). */
-type Written = HangulFile & {
+type Written = HangulFile & RowsWritten & {
   getSectionCount: () => number;
   getParagraphCount: (section: number) => number;
   getParagraphLength: (section: number, para: number) => number;
   getTextRange: (section: number, para: number, from: number, count: number) => string;
   getCellParagraphLengthByPath: (section: number, para: number, path: string) => number;
   getTextInCellByPath: (section: number, para: number, path: string, from: number, count: number) => string;
-  getCellInfoByPath: (section: number, para: number, path: string) => string;
   getControlTextPositions: (section: number, para: number) => string;
   getControls: () => string;
   getPageTextLayout: (page: number) => string;
@@ -108,12 +106,13 @@ async function paragraphsOf(doc: Written): Promise<Paragraph[]> {
   return all;
 }
 
-/** Words of the copy that changed: the first of an edit's are what the arrows go to. */
-type Spot = Place & { from: number; to: number };
+/** Words of the copy that changed: the first of an edit's are what the arrows go to, with those of a row's other cells. */
+type Spot = Place & { from: number; to: number; rest?: Spot[] };
 
 /** Puts the changes in the copy, from the last to the first, so that the places of those before stay as they were; answers where each is. */
-function putIn(doc: Written, now: Paragraph[], edits: Edit[], looks: { came: string; gone: string }): Spot[] {
+function putIn(doc: Written, now: Paragraph[], edits: (Edit & { row?: Row })[], looks: { came: string; gone: string }): Spot[] {
   const spots: Spot[] = [];
+  const every = () => spots.flatMap((spot) => [spot, ...(spot.rest ?? [])]);
   const write = ({ section, para, path }: Place, at: number, text: string) =>
     path ? doc.insertTextInCellByPath(section, para, JSON.stringify(path), at, text) : doc.insertText(section, para, at, text);
   const dress = ({ section, para, path }: Place, from: number, to: number, look: string) =>
@@ -126,7 +125,7 @@ function putIn(doc: Written, now: Paragraph[], edits: Edit[], looks: { came: str
       const named = JSON.stringify(path);
       doc.splitParagraphInCellByPath(section, para, named, after ? doc.getCellParagraphLengthByPath(section, para, named) : 0);
       const cell = JSON.stringify([...path.slice(0, -1), { ...last, cellParaIndex: -1 }]);
-      for (const spot of spots) {
+      for (const spot of every()) {
         const own = spot.path?.at(-1);
         if (!own || spot.section !== section || spot.para !== para || own.cellParaIndex < next) continue;
         if (JSON.stringify([...spot.path!.slice(0, -1), { ...own, cellParaIndex: -1 }]) === cell) own.cellParaIndex++;
@@ -136,7 +135,7 @@ function putIn(doc: Written, now: Paragraph[], edits: Edit[], looks: { came: str
     // Split at its start, a paragraph would leave a table or a picture standing there to the one put in; the first of the text keeps its section's own.
     if (!after && para > 0 && doc.getControlTextPositions(section, para) !== "[]") doc.insertParagraph(section, para);
     else doc.splitParagraph(section, para, after ? doc.getParagraphLength(section, para) : 0);
-    for (const spot of spots) if (spot.section === section && spot.para >= next) spot.para++;
+    for (const spot of every()) if (spot.section === section && spot.para >= next) spot.para++;
     return { section, para: next };
   };
   // A control in what was taken out is not a word of it.
@@ -144,6 +143,19 @@ function putIn(doc: Written, now: Paragraph[], edits: Edit[], looks: { came: str
   for (const edit of [...edits].reverse()) {
     const by = now[Math.min(edit.to, now.length - 1)] ?? { section: 0, para: 0, text: "", box: "" };
     let place: Place = { section: by.section, para: by.para, path: by.path?.map((step) => ({ ...step })) };
+    if (edit.row) {
+      // The row's own words, a paragraph after another in each cell.
+      const [first, ...rest] = rowPut(doc, edit.row, [...now, ...every()]).flatMap(({ place: cell, words }) => words.map(plain).map((said, at, all): Spot => {
+        const paragraph = (nth: number) => cell.path!.map((step, depth, path) => (depth === path.length - 1 ? { ...step, cellParaIndex: nth } : { ...step }));
+        if (at) doc.splitParagraphInCellByPath(cell.section, cell.para, JSON.stringify(paragraph(at - 1)), count(all[at - 1]));
+        const own: Place = { ...cell, path: paragraph(at) };
+        write(own, 0, said);
+        dress(own, 0, count(said), looks.gone);
+        return { ...own, from: 0, to: count(said) };
+      }));
+      spots.push({ ...first, rest });
+      continue;
+    }
     if (edit.gone) {
       const text = plain(edit.pieces[0].text);
       // One gone of the text, or of a cell no longer there, by a cell of a table goes by the table instead.
@@ -194,7 +206,9 @@ export async function inHangul(base: string, now: Version, before: Uint8Array): 
   await breath();
   const doc = (await hangulFile(base, now.bytes)) as Written;
   const own = await paragraphsOf(doc);
-  const edits = editsOf(was.map(({ text }) => text), own.map(({ text }) => text), { before: was.map(({ box }) => box), now: own.map(({ box }) => box) });
+  const [wasSaid, isSaid] = [was, own].map((all) => ({ texts: all.map(({ text }) => text), boxes: all.map(({ box }) => box) }));
+  const tables = tablesPaired(wasSaid, isSaid);
+  const edits = rowsTogether(editsOf(wasSaid.texts, isSaid.texts, { before: wasSaid.boxes, now: isSaid.boxes, tables }), wasSaid.boxes, own, tables);
   if (!edits.length) return { count: 0, go: () => undefined };
   const colour = hexOf(now.into, "var(--edit-by, var(--accent))");
   const looks = {
@@ -226,19 +240,23 @@ export async function inHangul(base: string, now: Version, before: Uint8Array): 
   let round: HTMLElement[] = [];
   const go = (at: number) => {
     for (const one of round) one.remove();
-    const { section, para, path, from, to } = spots[at];
-    const named = path && JSON.stringify(path);
-    const { pageIndex } = JSON.parse(named ? doc.getCursorRectByPath(section, para, named, from) : doc.getCursorRect(section, para, from)) as Rect;
+    const spot = spots[at];
+    const { section, para, path } = spot;
+    const { pageIndex } = JSON.parse(path ? doc.getCursorRectByPath(section, para, JSON.stringify(path), spot.from) : doc.getCursorRect(section, para, spot.from)) as Rect;
     const page = drawn.page(pageIndex);
     const { width, height } = sizeOf(pageIndex);
-    const runs = (JSON.parse(doc.getPageTextLayout(pageIndex)) as { runs: Run[] }).runs.filter((run) => run.secIdx === section
-      && (named ? run.parentParaIdx === para && JSON.stringify(run.cellPath) === named : run.parentParaIdx === undefined && run.paraIdx === para));
-    round = runs.flatMap((run) => {
-      const [start, end] = [Math.max(from, run.charStart), Math.min(to, run.charStart + run.charX.length - 1)].map((letter) => run.charX[letter - run.charStart]);
-      if (!(end > start)) return [];
-      const box = Object.assign(document.createElement("div"), { className: "edit-here" });
-      Object.assign(box.style, { left: `${((run.x + start) / width) * 100}%`, top: `${(run.y / height) * 100}%`, width: `${((end - start) / width) * 100}%`, height: `${(run.h / height) * 100}%` });
-      return [box];
+    const { runs } = JSON.parse(doc.getPageTextLayout(pageIndex)) as { runs: Run[] };
+    round = [spot, ...(spot.rest ?? [])].flatMap(({ path: own, from, to }) => {
+      const named = own && JSON.stringify(own);
+      const lines = runs.filter((run) => run.secIdx === section
+        && (named ? run.parentParaIdx === para && JSON.stringify(run.cellPath) === named : run.parentParaIdx === undefined && run.paraIdx === para));
+      return lines.flatMap((run) => {
+        const [start, end] = [Math.max(from, run.charStart), Math.min(to, run.charStart + run.charX.length - 1)].map((letter) => run.charX[letter - run.charStart]);
+        if (!(end > start)) return [];
+        const box = Object.assign(document.createElement("div"), { className: "edit-here" });
+        Object.assign(box.style, { left: `${((run.x + start) / width) * 100}%`, top: `${(run.y / height) * 100}%`, width: `${((end - start) / width) * 100}%`, height: `${(run.h / height) * 100}%` });
+        return [box];
+      });
     });
     page.append(...round);
     (round[0] ?? page).scrollIntoView({ block: "center", behavior: "smooth" });

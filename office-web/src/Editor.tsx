@@ -5,6 +5,7 @@
 // What stands beside it, one at a time, is useBeside.tsx's.
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@leafen/shared-web/authWire.generated";
+import { Apart, Boxes, BoxFaultSaid } from "@leafen/shared-web/boxFault";
 import type { Kind } from "./engine";
 import { t } from "./i18n";
 import { download } from "./download";
@@ -14,6 +15,7 @@ import { useDefaultTemplate } from "./DefaultTemplate";
 import { EditorHead } from "./EditorHead";
 import { useFileFate } from "./fileFate";
 import { homeOf, type HomeKind } from "./kinds";
+import { editorsAlone } from "./menus/keptFromBrowser";
 import { useMenus } from "./menus/useMenus";
 import { useReadingMenus } from "./menus/reading";
 import { useEditorModes } from "./editorModes";
@@ -28,6 +30,7 @@ import { tellUnlike, useUnlike } from "./openedUnlike";
 import { Band } from "./Band";
 import { LeftOut } from "./LeftOut";
 import { SignedOut } from "./SignedOut";
+import { slideSeen } from "./slideSeen";
 import { VersionHistory } from "./VersionHistory";
 import { Waiting, WaitingOver, waitsForPages } from "./Waiting";
 import { Said } from "./refusals";
@@ -82,14 +85,18 @@ export function Editor({ fileId: opened, session, language }: { fileId: string; 
   const commenter = may?.canComment !== false || (may.canReadRevisions === true ? "lockedEditor" : may.leafenCommentsUnlocked === true && "unlocked");
   const reads = useReadingMenus({ kind, page: modes.page, reading: phase.kind === "reading" || modes.shown, taken: facts?.capabilities?.canDownload !== false,
     editor: editsFile(facts), comments: commenter, lock: stands.lock("tools"), prints: readingPrint, base: readingAs?.base ?? null, mode: modes.shown ? modes.mode : "editing" });
-  const menus = useMenus({ control: released || modes.shown ? null : control, kind, page: modes.page, stem: name, download,
+  const edited = released || modes.shown ? null : control, edits = edited !== null;
+  useEffect(() => (edits && kind ? editorsAlone(kind) : undefined), [edits, kind]);
+  const menus = useMenus({ control: edited, kind, page: modes.page, stem: name, download,
     pdf: printing.pdf, made: printing.made, hold: printing.hold, bytes, onPanel: beside.close, ran: useCallback(() => ran.current(), []),
     waiting: looked === "edit" && phase.kind !== "reading" && phase.kind !== "message" && !modes.shown });
-  const besideFile = beside.shown({ fileId, mayComment: may?.canComment !== false, parts: parts.parts, reading: Boolean(modes.pill), control: released || modes.shown ? null : control,
+  const besideFile = beside.shown({ fileId, mayComment: may?.canComment !== false, parts: parts.parts, reading: Boolean(modes.pill), control: edited,
     approvals: stands.pane })
     ?? ((!released && menus.panel) || template.panel || reads.panel || null);
   return (
     <div className="office">
+      {/* All that is over the file's stage or beside it, each apart (shared-web boxFault.tsx): one that can't be drawn goes alone. */}
+      <Boxes>
       {fate.shown}
       <EditorHead
         fileId={fileId}
@@ -99,11 +106,11 @@ export function Editor({ fileId: opened, session, language }: { fileId: string; 
         state={phase.kind === "editing" ? (away && state === "saved" ? "away" : state) : phase.kind === "reading" ? "saved" : null}
         failing={fate.lost ? null : failing} session={session}
         leaving={toLeave}
-        menus={cropped && (menus.bar ?? reads.bar)}
+        menus={cropped && <Boxes>{menus.bar ?? reads.bar}</Boxes>}
         naming={naming}
         onNaming={modes.pill ? undefined : setNaming} mode={modes.pill} lock={kind === "docx" && stands.lock("head")}
         onNamed={named}
-        onDetails={page.details}
+        onDetails={page.details} onLimits={() => page.pane("restrictions")}
         onComments={modes.mode === "viewing" ? undefined : () => parts.begin() || beside.toggleComments()}
         onPresent={kind !== "pptx" ? undefined : phase.kind === "editing" && !modes.shown ? (at, inWindow) => present.current(at, inWindow) : phase.kind === "reading" || modes.shown ? reads.present : undefined}
         presenter={phase.kind === "editing" && !modes.shown}
@@ -114,26 +121,36 @@ export function Editor({ fileId: opened, session, language }: { fileId: string; 
       />
       {versions && (
         <VersionHistory fileId={fileId} name={name} parent={facts?.parents?.[0]} reading={readingAs} held={held} language={language}
+          slide={kind === "pptx" ? () => slideSeen(modes.shown || released ? null : control) : undefined}
           canRestore={!inPlace && (phase.kind !== "editing" || !released) && restore.current !== null}
           onRestore={(version) => restore.current ? restore.current(version) : Promise.reject(new Said(t("versions.cantRestore")))}
           onClose={() => setVersions(false)} />
       )}
+      </Boxes>
       <div>
+      <Boxes>
       {cropped && (menus.tools ?? reads.tools)}
       <Band fileId={fileId} failing={released || fate.lost ? null : failing} free={free} banner={stands.banner} holder={holder} apart={apart}
         said={file.phase.kind === "editing" && !released ? unlike : ""} onSaidClose={() => tellUnlike(null)}
         onHere={() => takeHere.current()} onClose={() => (setBanner(null), setApart(null))} />
       {kind === "xlsx" && <LeftOut user={session.user.id} fileId={fileId} />}
       {stands.band}
+      </Boxes>
       </div>
-      {unsavedAtIdle && !fate.lost && <UnsavedAtIdle onKeep={() => setUnsavedAtIdle(false)} onSave={() => (setUnsavedAtIdle(false), saveAgain.current())} />}
+      <Boxes>
+      {unsavedAtIdle && !fate.lost && (
+        <Apart onClose={() => setUnsavedAtIdle(false)}><UnsavedAtIdle onKeep={() => setUnsavedAtIdle(false)} onSave={() => (setUnsavedAtIdle(false), saveAgain.current())} /></Apart>
+      )}
       {released && <Released />}
       {out && <SignedOut email={session.user.email} unsent={unsent} held={facts?.capabilities?.canDownload === false} />}
-      {asking && <AskKeeping lost={asking.lost} answer={asking.answer} />}
+      {/* A save waits for its answer: where it can't be asked, it is what an editor whose screen is gone is answered with. */}
+      {asking && <Apart onClose={() => asking.answer("copy")}><AskKeeping lost={asking.lost} answer={asking.answer} /></Apart>}
       {intro && <Introduction onClose={() => setIntro(false)} />}
       {over}{modes.toast}{parts.over}
       {menus.over}
       {readingPrint.over}
+      </Boxes>
+      <BoxFaultSaid part="Office" className="toast" />
       <div className={`office-body${besideFile ? " with-comments" : ""}`}>
       <div className="office-stage" ref={stage}>
         {asked && <PasswordAsked asked={asked} />}
@@ -146,7 +163,7 @@ export function Editor({ fileId: opened, session, language }: { fileId: string; 
         <main className="light" ref={reading} hidden={!lightShown && !modes.shown} />
         <nav className="sheets" ref={sheets} hidden />
       </div>
-      {besideFile}</div>
+      <Boxes>{besideFile}</Boxes></div>
     </div>
   );
 }

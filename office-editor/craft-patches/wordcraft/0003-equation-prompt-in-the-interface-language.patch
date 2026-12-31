@@ -17,10 +17,10 @@ index d5b086f..10d49bf 100644
  
  /// Something to draw.
 diff --git a/crates/layout/src/math/nodes.rs b/crates/layout/src/math/nodes.rs
-index c50d3c4..68b6109 100644
+index 096af15..681c359 100644
 --- a/crates/layout/src/math/nodes.rs
 +++ b/crates/layout/src/math/nodes.rs
-@@ -42,7 +42,8 @@ impl Ctx {
+@@ -74,7 +74,8 @@ impl Ctx {
      pub(super) fn hint(&mut self, st: St) -> Bx {
          let size = self.size(st);
          let rs = wordcraft_fonts::word::resolve(&self.text_font, false, false);
@@ -93,10 +93,10 @@ index 0000000..506e5fa
 +    }
 +}
 diff --git a/crates/ui-egui/src/i18n.rs b/crates/ui-egui/src/i18n.rs
-index 1fb267f..95251e2 100644
+index 6696722..cf23fac 100644
 --- a/crates/ui-egui/src/i18n.rs
 +++ b/crates/ui-egui/src/i18n.rs
-@@ -350,6 +350,7 @@ pub fn apply_language(lang: Lang) {
+@@ -353,6 +353,7 @@ pub fn apply_language(lang: Lang) {
          return;
      }
      CURRENT.set(lang);

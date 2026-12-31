@@ -1,12 +1,13 @@
 // The bar over a slideshow played in the editor, at the foot of the slide where it starts to read: the slide before, the
-// number of the one on, the one after, and the show's menu — the laser pointer and the pen, the whole screen, the show
+// number of the one on, which lists them all to go to one, the one after, and the show's menu — the laser pointer and the pen, the whole screen, the show
 // going on by itself (showRun.ts), a black or a white screen, all the slides, the zoom and the show's end. It comes as
-// the pointer moves and goes once it rests. The engine draws a bar of its own, in English, past the stage's edge
+// the pointer moves by the foot and goes once it rests (barRests.ts). The engine draws a bar of its own, in English, past the stage's edge
 // (showRoom.ts), where its pen and its laser pointer are taken up (showTools.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CaretLeftIcon, CaretRightIcon, MoreVerticalIcon } from "@leafen/shared-web/icons";
 import { sidesOf } from "@leafen/shared-web/readingSides";
+import { bringsBar, restsFor } from "./barRests";
 import { showSet, type ShowSet } from "./deckSlides";
 import { t } from "./i18n";
 import { nowhere } from "./menus/here";
@@ -15,17 +16,20 @@ import { Lines } from "./menus/Lines";
 import type { Do, Line, Page } from "./menus/types";
 import { onShow, shownNow, type Showing } from "./showPlaying";
 import { roomFor } from "./showRoom";
-import { everySeconds, runShow, showAgain, type ShowControl } from "./showRun";
+import { everySeconds, runShow, showFromFirst, type ShowControl } from "./showRun";
 import { takeTool, type Pointed, type ShowTool } from "./showTools";
 import "./show-bar.css";
 
-/** How long the bar stays once the pointer rests. */
-const restsFor = 3_000;
+type Slide = { title?: string };
+const line = (label: Extract<Line, object>["label"], act: () => void, more: Partial<Extract<Line, object>> = {}): Line => ({ label, do: act as unknown as Do, ...more });
+/** A slide's line in the list of them, ticked where it is the one on. */
+const slideLine = ({ title }: Slide, at: number, act: () => void, on: boolean): Line =>
+  line("show.slide", act, { text: title?.trim() ? t("show.slideTitled", { number: at + 1, title: title.trim() }) : t("show.slide", { number: at + 1 }), on: () => on });
 
 export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () => Uint8Array | null }) {
   const [showing, setShowing] = useState<Showing | null>(shownNow);
   const [awake, setAwake] = useState(true);
-  const [menu, setMenu] = useState<{ start: number; top: number } | null>(null);
+  const [menu, setMenu] = useState<{ start: number; top: number; slides?: Slide[] } | null>(null);
   const [tool, setTool] = useState<ShowTool | null>(null);
   const [run, setRun] = useState({ on: false, seconds: 2, repeats: false });
   const set = useRef<ShowSet>({ loop: false, timings: true });
@@ -76,10 +80,12 @@ export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () =>
       // Not the presses the page makes for the pen and the laser pointer (showTools.ts).
       if (event && !(event.isTrusted && event.target instanceof Node && stage.contains(event.target))) return;
       if (event) pointed.current = { x: event.clientX, y: event.clientY };
+      if (event && !bringsBar(event, stage)) return;
       setAwake(true);
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setAwake(false), restsFor);
     };
+    // As the show starts, and as a menu of the bar's closes, which kept it.
     wake();
     // Heard before the moves are kept from the engine while a tool is taken up; and a finger moves nothing till it presses.
     window.addEventListener("pointermove", wake, true);
@@ -89,7 +95,7 @@ export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () =>
       window.removeEventListener("pointermove", wake, true);
       window.removeEventListener("pointerdown", wake, true);
     };
-  }, [stage, playing]);
+  }, [stage, playing, menu]);
 
   const key = (name: string) => void control.request?.("ui.key", { key: name }).catch(() => undefined);
   const take = (one: ShowTool) => {
@@ -105,7 +111,7 @@ export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () =>
   // Begun again, the engine has nothing in hand: what the person had is taken up anew.
   const again = async (still: () => boolean) => {
     const held = await taking.current;
-    if (!await showAgain(control, still)) return;
+    if (!await showFromFirst(control, still)) return;
     taking.current = Promise.resolve(null);
     if (held) take(held);
   };
@@ -131,12 +137,15 @@ export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () =>
     setMenu(null);
     before.current?.focus({ preventScroll: true });
   };
-  const open = (button: HTMLElement) => {
+  const open = (button: HTMLElement, slides?: Slide[]) => {
     before.current = document.activeElement as HTMLElement | null;
     const box = button.parentElement!.getBoundingClientRect();
-    setMenu({ start: sidesOf(box).start, top: box.top - 6 });
+    setMenu({ start: sidesOf(box).start, top: box.top - 6, slides });
   };
-  const line = (label: Extract<Line, object>["label"], act: () => void, more: Partial<Extract<Line, object>> = {}): Line => ({ label, do: act as unknown as Do, ...more });
+  // Every slide of the file by its number and title, those a show passes over too.
+  const list = (button: HTMLElement) => void control.execute("document.inspect").then((told) => shownNow() && open(button, (told as { slides?: Slide[] }).slides ?? []), () => undefined);
+  // As one is gone to by its number and Enter, with what is in the hand kept: a number half typed is let go of first.
+  const goTo = (at: number) => [...(showing.goto ? ["Escape"] : []), ...String(at + 1), "Enter"].forEach(key);
   const lines: Line[] = [
     line("show.laser", () => take("laser"), { on: () => tool === "laser", keys: "L" }),
     line("show.pen", () => take("pen"), { on: () => tool === "pen", keys: "Shift+L" }),
@@ -168,20 +177,25 @@ export function ShowBar({ control, bytes }: { control: ShowControl; bytes: () =>
       <div className={`show-bar${up ? "" : " resting"}`} role="toolbar" aria-label={t("show.bar")}
         onPointerDown={(event) => event.preventDefault()} onContextMenu={(event) => event.preventDefault()}>
         <button type="button" aria-label={t("show.past")} title={t("show.past")} onClick={() => key("PageUp")}><CaretLeftIcon size={18} /></button>
-        <button type="button" className="count" aria-label={t("show.allSlides")} title={t("show.allSlides")} onClick={() => key("G")}>
+        <button type="button" className="count" aria-label={t("show.slides")} title={t("show.slides")} aria-haspopup="menu" aria-expanded={Boolean(menu?.slides)}
+          onClick={(event) => (menu ? close() : list(event.currentTarget))}>
           {showing.goto ? t("show.goTo", { number: showing.goto }) : showing.slide + 1}
         </button>
         <button type="button" aria-label={t("show.next")} title={t("show.next")} onClick={() => key("PageDown")}><CaretRightIcon size={18} /></button>
-        <button type="button" aria-label={t("show.more")} title={t("show.more")} aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={(event) => (menu ? close() : open(event.currentTarget))}>
+        <button type="button" aria-label={t("show.more")} title={t("show.more")} aria-haspopup="menu" aria-expanded={Boolean(menu && !menu.slides)}
+          onClick={(event) => (menu ? close() : open(event.currentTarget))}>
           <MoreVerticalIcon size={18} />
         </button>
       </div>
       {menu && (
-        <Lines lines={lines} here={nowhere} page={{} as Page} at={menu} label={t("show.more")} onClose={close}
-          onDo={(act) => {
-            close();
-            (act as unknown as () => void)();
-          }} />
+        <div className={menu.slides && "show-slides"}>
+          <Lines lines={menu.slides?.map((slide, at) => slideLine(slide, at, () => goTo(at), at === showing.slide)) ?? lines} here={nowhere} page={{} as Page} at={menu}
+            raised={menu.slides && true} label={t(menu.slides ? "show.slides" : "show.more")} onClose={close}
+            onDo={(act) => {
+              close();
+              (act as unknown as () => void)();
+            }} />
+        </div>
       )}
     </>,
     stage,

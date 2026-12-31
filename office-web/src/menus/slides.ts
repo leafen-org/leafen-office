@@ -6,19 +6,23 @@ import { chartFromSheet, linkedObjectsLine } from "./sheetChartLines";
 import { copySelected, printPreview, slideJpeg, slidesText } from "./slideFiles";
 import { stopZooming, zooming, zoomToolButton } from "./zoomTool";
 import { deckFooter, slideSize } from "./deckWindows";
+import { numberPlaces, slideNumber } from "./slideNumbers";
 import { drawingNow } from "./drawnBox";
+import { draws } from "./drawnShape";
 import { twoPresses } from "./keys";
 import { newLayout } from "./slideFiles";
 import { accessibilityLine } from "./accessibilitySettings";
 import { deckModeLine } from "./deckModeLines";
 import type { Built } from "./here";
-import { arrowheadSizes, arrowLine, characterSpacing, numberPlaces, paragraphSpace, preferences, shapeGalleries, slideListOptions, slideMoves, slideNumber, spelling, textColours } from "./slidesMore";
+import { arrowheadSizes, characterSpacing, paragraphSpace, preferences, shapeGalleries, slideListOptions, slideMoves, spelling, textColours } from "./slidesMore";
 import { named, quietly, runs, under, type Do, type Doing, type Here, type Line, type Menu, type Picture, type Tool } from "./types";
 import { slidesBesideLine } from "./besidePage";
+import { altAsk, slideWords } from "./altWords";
 import { putPicture } from "./intoPlaces";
 import { cropNow } from "../slidePictures";
 import { commentAsk } from "./slideComments";
 import { newAnimation } from "./slideMotion";
+import { filled, lined } from "./slideCells";
 import { keptLine } from "./viewKept";
 
 const is = (what: keyof Here) => (here: Here) => Boolean(here[what]);
@@ -42,16 +46,12 @@ export const comment: Do = (doing) => doing.ask(commentAsk(doing.run, () => doin
 const opens = (label: MessageKey, id: string, more = {}): Line => runs(label, "app.dialog", { id }, more);
 const pane = (label: MessageKey, name: string, more = {}): Line => runs(label, "view.pane", { pane: name }, more);
 
-/** Insert › Text box: drawn on the slide with the pointer (drawnBox.ts), as the toolbar's. */
-const drawBox: Do = (doing) => (stopZooming(), doing.draw?.("textBox"));
-/** Where a shape put in from a menu stands: the middle of a wide slide, in points. */
-const middle = (width: number, height: number) => [480 - width / 2, 270 - height / 2, width, height];
-const shape = (label: MessageKey, preset: string, width = 160, height = 100): Line => runs(label, "shape.insert", { preset, rect: middle(width, height) });
+/** Insert › Text box, Shape and Line: drawn on the slide with the pointer (SlideDrawing.tsx), as the toolbar's. */
+const drawBox = draws("textBox"), drawLine = draws({ preset: "line", line: true });
 const lines: Line[] = [
-  shape("shape.line", "line", 200, 0), arrowLine, shape("shape.elbow", "bentConnector3", 200, 100), shape("shape.curve", "curvedConnector3", 200, 100),
-  // Drawn on the slide with the pointer (SlideDrawing.tsx).
-  { label: "shape.freeCurve", do: (doing) => doing.draw?.("curve") }, { label: "shape.polyline", do: (doing) => doing.draw?.("polyline") },
-  { label: "shape.scribble", do: (doing) => doing.draw?.("scribble") },
+  { label: "shape.line", do: drawLine }, { label: "shape.arrow", do: draws({ preset: "straightConnector1", line: true, arrow: true }) },
+  { label: "shape.elbow", do: draws({ preset: "bentConnector3", line: true }) }, { label: "shape.curve", do: draws({ preset: "curvedConnector3", line: true }) },
+  { label: "shape.freeCurve", do: draws("curve") }, { label: "shape.polyline", do: draws("polyline") }, { label: "shape.scribble", do: draws("scribble") },
 ];
 /** The presentation's own layouts, by the names the file has for them, as the theme builder shows and renames them. */
 const pictured = (here: Here, label: MessageKey, command: string, on?: (name: string) => boolean): Line[] => [{ label, drawn: { columns: 3,
@@ -116,9 +116,14 @@ const bullets: Line[] = ["•", "○", "■", "◆", "➢", "✓"].map((char) =>
 const numbers: Line[] = [["1. 2. 3.", "arabicPeriod"], ["1) 2) 3)", "arabicParenR"], ["A. B. C.", "alphaUcPeriod"], ["a. b. c.", "alphaLcPeriod"], ["I. II. III.", "romanUcPeriod"], ["i. ii. iii.", "romanLcPeriod"]]
   .map(([text, scheme]) => named(text, "format.numbering", { on: true, scheme }));
 // A line's weights named in px, kept in the file as as many points; its dashes, its border's lines and its corners
-// and ends, each a line of its own.
-const weights: Line[] = [1, 2, 3, 4, 8, 12, 16, 24].map((width) => named(`${width}px`, "shape.line", { width }));
-const dashes: Line[] = (["solid", "dot", "dash", "dashDot", "lgDash", "lgDashDot"] as const).map((dash) => runs(`dash.${dash}`, "shape.line", { dash }));
+// and ends, each a line of its own. A table's lines have the first two (slideCells.ts), whose command its colour is found by.
+const ofCells = { finishing: ["table.borders"] };
+const weights: Line[] = [1, 2, 3, 4, 8, 12, 16, 24].map((width) => ({ label: "menu.item", text: `${width}px`, do: lined({ width }), ...ofCells }));
+const dashes: Line[] = (["solid", "dot", "dash", "dashDot", "lgDash", "lgDashDot"] as const).map((dash) => ({ label: `dash.${dash}`, do: lined({ dash }), ...ofCells }));
+/** What a table's lines have none of. */
+const ofShapes = { off: is("tabled") };
+const stroked = (colour: string | null) => lined(colour ? { color: colour } : { none: true });
+const [fillNow, strokeNow] = [(here: Here) => here.colours?.fill ?? null, (here: Here) => here.colours?.line ?? null];
 const compounds: Line[] = (["single", "double", "triple", "thinThick", "thickThin"] as const).map((compound) => runs(`compound.${compound}`, "shape.line", { compound }));
 const decorations: Line[] = [
   ...(["round", "miter", "bevel"] as const).map((join) => runs(`join.${join}`, "shape.line", { join })),
@@ -168,7 +173,7 @@ export const tableLines: Line[] = [
   "line",
   runs("table.deleteRow", "table.deleteRow"), runs("table.deleteColumn", "table.deleteColumn"),
   "line",
-  runs("table.split", "table.split"), runs("table.evenRows", "table.distributeRows"), runs("table.evenColumns", "table.distributeColumns"),
+  runs("table.split", "table.split", undefined, { off: (here) => here.merged === false }), runs("table.evenRows", "table.distributeRows"), runs("table.evenColumns", "table.distributeColumns"),
 ];
 const instead = (doing: Doing) => ({ base64, name }: Picture) => doing.run("picture.change", { data: base64, name });
 /** Format › Image, on a picture picked: cropping, another picture in its place, the picture as it came, its alt text. */
@@ -192,7 +197,7 @@ export const imageLines: Line[] = [
   runs("image.reset", "picture.reset"),
   {
     label: "image.altText", own: true, opens: true, alsoKeys: "Mod+Alt+Y", ownWhen: is("picked"),
-    do: (doing) => doing.ask({ title: "image.altText", fields: [{ name: "text", label: "ask.altText", kind: "lines" }], press: "ask.apply", then: ({ text }) => doing.run("shape.altText", { text }) }),
+    do: (doing) => doing.ask(altAsk(slideWords({ execute: quietly(doing) }), (text) => doing.run("shape.altText", { text }))),
   },
 ];
 const zoomSizes = zoomLines("view.zoom", "percent", [50, 75, 90, 100, 125, 150, 200]);
@@ -327,8 +332,9 @@ export const slideMenus: Menu[] = [
       under("format.table", tableLines, { off: (here) => !here.table }),
       under("format.image", imageLines, { off: none }),
       under("format.borders", [
-        { label: "tool.stroke", sub: [{ label: "tool.stroke", colour: { none: "colour.none", pick: (colour) => (doing) => doing.run("shape.line", colour ? { color: colour } : { none: true }) } }] },
-        under("tool.weight", weights), under("tool.compound", compounds), under("tool.dash", dashes), under("tool.decoration", decorations), arrowheadSizes,
+        { label: "tool.stroke", sub: [{ label: "tool.stroke", colour: { none: "colour.none", current: strokeNow, pick: stroked } }] },
+        under("tool.weight", weights), under("tool.compound", compounds, ofShapes), under("tool.dash", dashes), under("tool.decoration", decorations, ofShapes),
+        { ...arrowheadSizes as Exclude<Line, "line">, ...ofShapes },
       ], { off: none }),
       "line",
       pane("format.options", "format", { off: none }),
@@ -380,7 +386,6 @@ export const slideMenus: Menu[] = [
 // what formats them. (No tool makes a slide by AI: Leafen leaves that to outside agents.) While the
 // theme builder is open, a new layout stands for a new slide, placeholders for the text box, and of
 // the words only Background.
-const straight = shape("shape.line", "line", 200, 0);
 const newSlideTool: Tool = { icon: "add", label: "slides.new", keys: "Ctrl+M", do: (doing) => doing.run("slide.new"), listLabel: "slides.newLayout", lines: added };
 // Its list of layouts greyed; with the theme itself chosen, a new theme, greyed.
 const newLayoutTool: Tool = {
@@ -409,8 +414,8 @@ const placeholderTools: Tool[] = [
   { icon: "image", label: "builder.imagePlaceholder", lines: [under("insert.image", imageWays, { mark: "image" }), under("placeholder.picture", pictureFrames)] },
 ];
 const drawing: Tool[] = [
-  { icon: "shape", label: "insert.shape", lines: shapeGalleries },
-  { icon: "drawLine", label: "insert.line", do: (doing) => straight !== "line" && straight.do?.(doing), listLabel: "tool.lineKinds", lines },
+  { icon: "shape", label: "insert.shape", lines: shapeGalleries, on: () => drawingNow() === "shape" },
+  { icon: "drawLine", label: "insert.line", do: drawLine, on: () => drawingNow() === "line", listLabel: "tool.lineKinds", lines },
   "line",
 ];
 const comment_: Tool = { icon: "comment", label: "tool.addComment", keys: "Mod+Alt+M", do: comment };
@@ -451,10 +456,12 @@ const written: Tool[] = [
   { icon: "numbering", label: "format.numbers", lines: [...numbers, "line", runs("format.noList", "format.numbering", { on: false })] },
 ];
 const picked: Tool[] = [
-  { icon: "fill", label: "tool.fill", lines: [{ label: "tool.fill", colour: {
-    none: "colour.transparent", noneLast: true, theme: "slides", gradient: (gradient) => (doing) => doing.run("shape.fill", { gradient }),
-    pick: (colour) => (doing) => doing.run("shape.fill", colour ? { color: colour } : { none: true }) } }] },
-  { icon: "stroke", label: "tool.stroke", lines: [{ label: "tool.stroke", colour: { none: "colour.transparent", noneLast: true, theme: "slides", pick: (colour) => (doing) => doing.run("shape.line", colour ? { color: colour } : { none: true }) } }] },
+  { icon: "fill", label: "tool.fill", colour: fillNow, lines: [{ label: "tool.fill", colour: {
+    none: "colour.transparent", noneLast: true, current: fillNow, theme: "slides", pick: filled,
+    // A table's cells take no gradient of the engine's.
+    gradient: (gradient) => (doing) => doing.run("shape.fill", { gradient }), gradientOff: is("tabled") } }] },
+  { icon: "stroke", label: "tool.stroke", colour: strokeNow, lines: [{ label: "tool.stroke", colour: {
+    none: "colour.transparent", noneLast: true, current: strokeNow, theme: "slides", pick: stroked } }] },
   { icon: "weight", label: "tool.weight", lines: weights },
   { icon: "dash", label: "tool.dash", lines: dashes },
   "line",

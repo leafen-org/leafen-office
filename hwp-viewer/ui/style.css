@@ -1,26 +1,26 @@
 /* The fonts rhwp falls back to for Hancom's, from rhwp-studio's set (SIL OFL 1.1). */
-@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NotoSansKR-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NotoSansKR-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NotoSansKR-ExtraLight.woff2") format("woff2"); font-weight: 200; font-display: swap; }
-@font-face { font-family: "Noto Serif KR"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NotoSerifKR-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Noto Serif KR"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NotoSerifKR-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Nanum Gothic"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumGothic-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Nanum Gothic"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumGothic-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "나눔고딕"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumGothic-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "나눔고딕"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumGothic-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Nanum Myeongjo"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumMyeongjo-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Nanum Myeongjo"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumMyeongjo-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "나눔명조"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumMyeongjo-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "나눔명조"; src: url("./vendor/rhwp-studio-0.9.2/fonts/NanumMyeongjo-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Pretendard"; src: url("./vendor/rhwp-studio-0.9.2/fonts/Pretendard-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Pretendard"; src: url("./vendor/rhwp-studio-0.9.2/fonts/Pretendard-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Gowun Batang"; src: url("./vendor/rhwp-studio-0.9.2/fonts/GowunBatang-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Gowun Dodum"; src: url("./vendor/rhwp-studio-0.9.2/fonts/GowunDodum-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NotoSansKR-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NotoSansKR-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Noto Sans KR"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NotoSansKR-ExtraLight.woff2") format("woff2"); font-weight: 200; font-display: swap; }
+@font-face { font-family: "Noto Serif KR"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NotoSerifKR-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Noto Serif KR"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NotoSerifKR-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Nanum Gothic"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumGothic-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Nanum Gothic"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumGothic-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "나눔고딕"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumGothic-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "나눔고딕"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumGothic-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Nanum Myeongjo"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumMyeongjo-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Nanum Myeongjo"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumMyeongjo-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "나눔명조"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumMyeongjo-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "나눔명조"; src: url("./vendor/rhwp-studio-0.9.3/fonts/NanumMyeongjo-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Pretendard"; src: url("./vendor/rhwp-studio-0.9.3/fonts/Pretendard-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Pretendard"; src: url("./vendor/rhwp-studio-0.9.3/fonts/Pretendard-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Gowun Batang"; src: url("./vendor/rhwp-studio-0.9.3/fonts/GowunBatang-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Gowun Dodum"; src: url("./vendor/rhwp-studio-0.9.3/fonts/GowunDodum-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 /* Hancom's formula fonts and Latin Modern Math, which rhwp writes formulas in: Leafen's, made from the latter (GUST Font License). */
-@font-face { font-family: "HyhwpEQ"; src: url("./vendor/rhwp-studio-0.9.2/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
-@font-face { font-family: "HancomEQN"; src: url("./vendor/rhwp-studio-0.9.2/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
-@font-face { font-family: "RHWP Hancom Legacy Equation"; src: url("./vendor/rhwp-studio-0.9.2/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
-@font-face { font-family: "Latin Modern Math"; src: url("./vendor/rhwp-studio-0.9.2/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "HyhwpEQ"; src: url("./vendor/rhwp-studio-0.9.3/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "HancomEQN"; src: url("./vendor/rhwp-studio-0.9.3/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "RHWP Hancom Legacy Equation"; src: url("./vendor/rhwp-studio-0.9.3/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "Latin Modern Math"; src: url("./vendor/rhwp-studio-0.9.3/fonts/LeafenFormula.woff2") format("woff2"); font-display: block; }
 :root { color-scheme: light; --ink: #191919; --muted: #6b6b6b; --line: #e3e2e0; --back: #f1f1ef; --field: #fff; --bar: rgba(247, 247, 245, .94); }
 :root[data-theme="dark"] { color-scheme: dark; --ink: #e6e6e6; --muted: #9b9b9b; --line: #373737; --back: #202020; --field: #191919; --bar: rgba(37, 37, 37, .94); }
 /* The theme arrives once the app connects; until then the system's, so a dark window doesn't flash white. */

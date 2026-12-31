@@ -14,6 +14,12 @@
 //   be changed any more until it was opened again. It is told now that nothing moved.
 // - The right button on one not picked had the menu of the words behind it, and on the words while one was picked, the
 //   picture's. It picks the one it is pressed on, as the left one does, and lets go of one it is not pressed on.
+// - A photo let go over the page lay on its side in the shape it has upright: the studio measures it as the browser shows
+//   it, turned by its camera's mark, and the engine draws its pixels. It is let go there upright (uprightPicture.js).
+// - P and Format › Image › Object Properties looked for a picture in the body only, whatever cell, text box or header it is
+//   in, and opened nothing, or opened another's; the right button's line knows where it is. They are the same now.
+// - Delete, Cut and Copy of a picture in a header or a footer took the body's picture of the same place in its place. The
+//   engine has no way to do them there, so they are off while one is picked, asked of the browser's own menu too.
 (() => {
   if (window.parent === window) return;
   const services = () => window.leafenServices?.() ?? null;
@@ -73,7 +79,7 @@
   const besideOf = (wasm, { section, paragraph, path, control, read }) => {
     const near = new Set(), still = new Set(), { treatAsChar, textWrap, outerMarginTop = 0, outerMarginBottom = 0 } = read();
     if (treatAsChar || !["Square", "Tight", "Through"].includes(textWrap)) return { near, still };
-    const cell = path && cellOf(path), first = wasm.getPageOfPosition(section, paragraph).page ?? 0;
+    const cell = path && cellOf(path), many = wasm.getParagraphCount(section), first = wasm.getPageOfPosition(section, paragraph).page ?? 0;
     const itself = (one) => one.type !== "table" && one.secIdx === section && one.controlIdx === control
       && (cell ? one.parentParaIdx === paragraph && one.cellPath && cellOf(one.cellPath) === cell && one.cellParaIdx === part(path.at(-1), "cellPara") : one.paraIdx === paragraph && !one.cellPath);
     for (let page = first; page < Math.min(first + 2, wasm.pageCount); page++) {
@@ -82,6 +88,8 @@
       const top = place.y - outerMarginTop / 75, bottom = place.y + place.h + outerMarginBottom / 75;
       for (const { secIdx, paraIdx, parentParaIdx, cellPath, cellParaIdx, y, h } of JSON.parse(wasm.doc.getPageTextLayout(page)).runs) {
         if (secIdx !== section || (cell ? parentParaIdx !== paragraph || !cellPath || cellOf(cellPath) !== cell : parentParaIdx !== undefined)) continue;
+        // The words of a header or a footer, which are of no paragraph here, have a number past every one.
+        if (!cell && paraIdx >= many) continue;
         if (y + h * 1.5 > top && y - h / 2 < bottom) near.add(cell ? cellParaIdx : paraIdx);
         // In a cell a paragraph laid again by itself does not go round a picture that came to it, so one it touches is left as it is.
         if (cell ? y + h > top && y < bottom : y >= top && y + h <= bottom) still.add(cell ? cellParaIdx : paraIdx);
@@ -160,10 +168,27 @@
     input.textarea.focus();
   }, true);
 
+  /** Whether what is picked is in a header or a footer. */
+  const isOutOfTheText = () => {
+    const { cursor } = services()?.getInputHandler?.() ?? {};
+    return Boolean(cursor?.isInPictureObjectSelection()) && cursor.getSelectedPictureRefs().some(({ headerFooter }) => headerFooter);
+  };
+  for (const kind of ["cut", "copy"]) window.addEventListener(kind, (event) => {
+    if (event.target !== services()?.getInputHandler?.()?.textarea || !isOutOfTheText()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
   const ready = () => {
-    const { wasm } = services() ?? {};
-    if (!wasm) return false;
+    const { wasm } = services() ?? {}, registry = window.rhwpStudio?.automation?.options?.registry;
+    if (!wasm || !registry) return false;
     readyWords(wasm);
+    const properties = registry.get("format:object-properties"), ofPicture = registry.get("insert:picture-props"), ofAny = properties.execute;
+    properties.execute = (now, given) => (now.getInputHandler()?.isInPictureObjectSelection() ? ofPicture.execute(now, given) : ofAny.call(properties, now, given));
+    for (const id of ["edit:delete", "edit:cut", "edit:copy", "insert:picture-delete"]) {
+      const command = registry.get(id), may = command.canExecute;
+      command.canExecute = (here) => (!may || may(here)) && !isOutOfTheText();
+    }
     const order = wasm.changeShapeZOrder;
     wasm.changeShapeZOrder = (...given) => { const said = order.apply(wasm, given); return said.ok ? { moves: [], ...said } : said; };
     for (const [write, read] of Object.entries(ways)) {
@@ -173,4 +198,21 @@
     return true;
   };
   const coming = setInterval(() => ready() && clearInterval(coming), 200);
+
+  // --- a photo let go over the page ---
+
+  const upright = new WeakSet();
+  window.addEventListener("drop", (event) => {
+    const files = [...event.dataTransfer?.files ?? []], { target, clientX, clientY } = event;
+    if (upright.has(event) || !files.some(({ type }) => type === "image/jpeg")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void Promise.all(files.map(leafenUpright.picture)).then((pictures) => {
+      const dataTransfer = new DataTransfer();
+      for (const picture of pictures) dataTransfer.items.add(picture);
+      const again = new DragEvent("drop", { bubbles: true, cancelable: true, clientX, clientY, dataTransfer });
+      upright.add(again);
+      target.dispatchEvent(again);
+    });
+  }, true);
 })();

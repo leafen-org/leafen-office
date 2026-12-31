@@ -180,11 +180,14 @@ button.avatar { cursor: pointer; }
 /* The page as wide as its card, its border outside. */
 .start-page { box-sizing: content-box; display: block; width: 100%; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); overflow: hidden; }
 .start-page.blank { display: grid; place-items: center; color: var(--accent); }
-.start-page img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.start-page img:not(.page-picture) { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .start-card:not(:disabled):hover .start-page { border-color: var(--accent); }
 /* A deck's picture is a slide, wide. */
 :is(.card-page, .pick-page).wide { height: auto; aspect-ratio: 16 / 9; }
-.page-picture { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+/* A file's page stands as wide as its card, from its top, so that its sides are never cut: a longer one goes on past the foot, a shorter one has the card's paper under it. */
+.page-picture { display: block; align-self: start; width: 100%; height: auto; }
+/* A slide's card is up to a sixtieth higher than a slide: a hair past its sides, the slide leaves no line of paper under it. */
+.wide > .page-picture { width: 101.6%; }
 /* One not come yet: its mark where it stands without one. */
 .page-picture-late { display: grid; place-items: center; width: 100%; height: 100%; }
 /* A long word parts at a syllable, with a hyphen, where the browser knows the language's. */
@@ -219,8 +222,6 @@ button.avatar { cursor: pointer; }
 .gallery-submit { display: flex; justify-content: flex-end; margin-top: 16px; }
 .submit-template { display: inline-flex; align-items: center; gap: 8px; }
 .start-page.marked { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
-/* A file's page stands as wide as its card, so that its sides are never cut: a longer one goes on past the foot, a shorter one has the card's paper under it. */
-.start-page > .page-picture { height: auto; align-self: start; }
 .own-card { display: grid; align-content: start; min-width: 0; }
 .own-foot { display: flex; align-items: center; justify-content: space-between; }
 .own-answer { display: flex; gap: 8px; }
@@ -297,8 +298,9 @@ button.avatar { cursor: pointer; }
 .menu-line { height: 1px; margin: 8px 0; background: var(--line); }
 /* The drive's dialog for the file, framed over the whole page (DriveDialog.tsx). */
 .drive-frame { position: fixed; inset: 0; z-index: 35; width: 100%; height: 100%; border: 0; background: transparent; }
-.scrim { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--scrim); }
-.dialog { width: min(400px, calc(100% - 32px)); padding: 24px; border-radius: 8px; background: var(--bg); display: grid; gap: 16px; }
+/* One column as wide as the screen: left to itself it grew with a long line in the window, past the screen on a phone. */
+.scrim { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; background: var(--scrim); }
+.dialog { width: min(400px, calc(100% - 32px)); max-width: calc(100vw - 32px); padding: 24px; border-radius: 8px; background: var(--bg); display: grid; gap: 16px; }
 .dialog h2 { margin: 0; font-size: 22px; font-weight: 400; }
 .dialog input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
 .field { display: grid; gap: 4px; justify-items: start; }
@@ -312,10 +314,10 @@ button.avatar { cursor: pointer; }
 .dialog .field.outlined:focus-within > span { color: var(--accent); }
 .owner-chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 16px; color: var(--text); }
 .field > .owner-chip { color: var(--text); font-size: 13px; }
-.select { position: relative; display: inline-flex; align-items: center; justify-self: start; }
-.select select { appearance: none; height: 40px; padding-block: 0; padding-inline: 16px 36px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text);
+/* A list to pick one from (ListPick.tsx) in the office's outlined box. */
+.select { --pick-room: 36px; --pick-edge: 10px; justify-self: start; }
+.select select { height: 40px; padding-block: 0; padding-inline-start: 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text);
   font: inherit; }
-.select svg { position: absolute; inset-inline-end: 10px; pointer-events: none; }
 .dialog textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
 .check-line { display: flex; align-items: center; gap: 8px; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
@@ -333,7 +335,7 @@ button.avatar { cursor: pointer; }
 .office .toast { inset-inline: 0; inset-block: 23px auto; width: max-content; max-width: calc(100vw - 16px); margin-inline: auto; padding-block: 15px; line-height: 18px; }
 .toast :is(a, button) { flex: none; color: var(--toast-action); font-weight: 500; }
 /* A mode as it is taken (editorModes.tsx), and what a line of the menus did, at the window's foot on the left. */
-.office .toast.mode-toast { inset-block: auto 8px; inset-inline: 8px auto; width: 344px; min-height: 48px; box-sizing: border-box; margin: 0; padding: 0 16px; }
+.office .toast.mode-toast { inset-block: auto 8px; inset-inline: 8px auto; width: min(344px, 100vw - 16px); min-height: 48px; box-sizing: border-box; margin: 0; padding: 0 16px; }
 .studio-stage { flex: 1; min-height: 0; display: flex; }
 .studio-stage[hidden] { display: none; }
 .outside-frame { flex: 1; width: 100%; height: 100%; border: 0; }
@@ -408,6 +410,7 @@ button.avatar { cursor: pointer; }
    side. */
 .versions-tools { display: flex; align-items: center; gap: 2px; min-height: 40px; margin: 6px 16px 0; padding-block: 0; padding-inline: 11px 8px; border-radius: 20px; background: var(--tool-strip); }
 .versions-tools > .round.small { min-width: 30px; height: 30px; border-radius: 4px; }
+.versions-tools > .leafen-list-pick { --pick-room: 20px; --pick-edge: 2px; }
 .versions-tools select { width: 75px; height: 28px; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; }
 .versions-rule { flex: none; width: 1px; height: 20px; margin-inline: 2px 2px; background: var(--line); }
 .versions-input { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding-inline-start: 5px; color: var(--icon-off); }
@@ -468,8 +471,8 @@ button.avatar { cursor: pointer; }
 .seen-head.numbers { box-shadow: 1px 0 0 var(--line); }
 :root[data-theme="dark"] .seen-head { display: none; }
 .seen-page canvas { display: block; width: 100%; height: 100%; }
-/* A page that couldn't be drawn says so on its paper: it is no empty page. */
-.seen-again { position: absolute; inset: 0; width: 100%; padding: 16px; color: var(--danger); font-size: 14px; }
+/* A page that couldn't be drawn says so on its paper, white in the dark too: it is no empty page. */
+.seen-again { position: absolute; inset: 0; width: 100%; padding: 16px; color: var(--paper-danger); font-size: 14px; }
 .seen-again:hover { text-decoration: underline; }
 .seen-cut { margin: 0; color: var(--muted); font-size: 13px; }
 .sheets.seen-tabs { display: flex; gap: 2px; padding: 4px 8px; border-top: 1px solid var(--line); background: var(--panel); overflow-x: auto; }

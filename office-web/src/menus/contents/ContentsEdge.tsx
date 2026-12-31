@@ -45,7 +45,7 @@ export function ContentsEdge({ control, here, page, onDo }: { control: Control; 
       window.removeEventListener("pointerup", pressed, true);
     };
   }, [look]);
-  // And after a key while it shows, an undo's among them: the lines under the edge are others then.
+  // And after a key while it shows, an undo's among them, or a letter that waited, which has none: the lines under the edge are others then.
   useEffect(() => {
     if (!any) return;
     let waiting = 0;
@@ -53,10 +53,10 @@ export function ContentsEdge({ control, here, page, onDo }: { control: Control; 
       window.clearTimeout(waiting);
       waiting = window.setTimeout(() => void look(), 60);
     };
-    window.addEventListener("keyup", typed, true);
+    for (const kind of ["keyup", "input"]) window.addEventListener(kind, typed, true);
     return () => {
       window.clearTimeout(waiting);
-      window.removeEventListener("keyup", typed, true);
+      for (const kind of ["keyup", "input"]) window.removeEventListener(kind, typed, true);
     };
   }, [any, look]);
   useEffect(() => (any && stage ? followPages(control, stage, undefined, setShown) : setShown(null)), [any, control, stage, here.view.zoom]);

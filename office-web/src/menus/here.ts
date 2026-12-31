@@ -3,13 +3,20 @@
 // have typed or pressed something, and what its window shows.
 import type { Spot } from "../chosenCells";
 import type { EngineControl, Kind } from "../engine";
+import { settled } from "../held";
 import { ownFont } from "../fieldLetters";
+import { asWritten } from "../numberedFormats";
+import { filteredOf, type SheetSeen } from "./filterBox/arrows";
 import { chosenInBox, engines, typesBeside } from "./itsBox";
 import { objectSeen, type SheetObject } from "./sheetObjects";
 import { sheetShows } from "./sheetShows";
+import { drawingNow } from "./drawnBox";
 import { functionsKnown, knowFunctions } from "./sheetsMore";
+import type { SheetLocks } from "../lockedCells";
+import { keepsLooks } from "../protectedSheet";
 import { showPlaying } from "../showPlaying";
 import { pressedOnce } from "./listPresses";
+import { looksOf, type Picked, type Shape } from "./slideCells";
 import { guardSlides } from "./slideKeys";
 import { deckThemeCalled } from "./slideTheme";
 import type { Chosen, Here } from "./types";
@@ -97,7 +104,7 @@ async function inSheets(control: Control): Promise<Reading> {
 async function sheetHere(control: Control, chosen: Chosen, object: SheetObject | null): Promise<Here> {
   const { style } = (await control.execute("cell.get")) as { style: { align: Shown; font: Shown; num_fmt: string; fill?: { fg?: unknown; pattern?: string } } };
   const { sheets, activeSheet, selection, activeCell } = (await control.execute("document.inspect")) as {
-    sheets: { zoom: number; name: string; visibility?: string; autofilter?: string | null }[]; activeSheet: number; selection?: string; activeCell?: string;
+    sheets: (SheetSeen & SheetLocks & { visibility?: string })[]; activeSheet: number; selection?: string; activeCell?: string;
   };
   // The workbook's functions, read once, for Insert › Function's categories.
   if (!functionsKnown()) knowFunctions(((await control.execute("formulas.functions", {}).catch(() => null)) ?? []) as { name: string; category: string }[]);
@@ -106,12 +113,16 @@ async function sheetHere(control: Control, chosen: Chosen, object: SheetObject |
   const { align, font } = style;
   return {
     bold: Boolean(font.bold), italic: Boolean(font.italic), underline: font.underline !== "None", strike: Boolean(font.strike),
-    font: text(font.name), size: font.size as number, style: style.num_fmt, align: text(align.h), valign: text(align.v), wrap: Boolean(align.wrap),
+    font: text(font.name), size: font.size as number, style: asWritten(style.num_fmt), align: text(align.h), valign: text(align.v), wrap: Boolean(align.wrap),
     ...chosen,
     // The chart, picture or shape chosen (sheetObjects.ts); the sheet shown by its name, and whether it shows its gridlines, headings and formulas (sheetShows.ts); the cell the
     // person is at, and whether the sheet has a filter (sheetPlaces.ts).
     view: { object, zoom: sheets[activeSheet]?.zoom, stats, oneCell: !/[:,]/u.test(selection ?? ""), selection, sheet: sheets[activeSheet]?.name,
-      ...sheetShows(sheets[activeSheet]?.name ?? ""), activeCell, filtered: Boolean(sheets[activeSheet]?.autofilter) },
+      // Whether it is protected, and keeps the looks of its cells then (protectedSheet.ts).
+      protected: Boolean(sheets[activeSheet]?.protected), keepsLooks: keepsLooks(sheets[activeSheet]),
+      ...sheetShows(sheets[activeSheet]?.name ?? ""), activeCell, filtered: Boolean(sheets[activeSheet]?.autofilter),
+      // Where its filter's arrows are, and its tables' (filterBox/arrows.ts).
+      filters: sheets[activeSheet] && filteredOf(sheets[activeSheet]) },
     colours: { text: colourOf(font.color) ?? "000000", fill: style.fill?.pattern === "Solid" ? colourOf(style.fill.fg) : "FFFFFF" },
     hiddenSheets: sheets.flatMap(({ name, visibility }, index) => (visibility === "Hidden" ? [{ index, name }] : [])),
   };
@@ -153,7 +164,7 @@ function themeBuilt(theme: string, layouts: { name: string }[], slides: { layout
 export type Built = ReturnType<typeof themeBuilt>;
 
 type Deck = {
-  selection: { shapes: number[]; slides?: number[]; text: { anchor?: unknown; caret?: unknown; notes?: boolean } | null; target?: { kind?: string; layout?: number; master?: number } };
+  selection: Picked & { shapes: number[]; slides?: number[]; text: (Picked["text"] & { anchor?: unknown; caret?: unknown }) | null; target?: { kind?: string; layout?: number; master?: number } };
   layouts: { name: string }[];
   theme?: unknown;
   slides?: { id: number; layout?: string }[];
@@ -180,7 +191,8 @@ async function inSlides(control: Control, press: Press): Promise<Reading> {
   }
   const picked = selection.shapes.length > 0 || Boolean(selection.text);
   const slidesToo = slidesChosen(selection.slides, new Set(slides.map(({ id }) => id)), picked, at, press);
-  const boxed = Boolean(seen.dialog) || (!press.menu && !selection.text?.notes && typesBeside(seen.canvasRect));
+  // The middle of what is chosen, where its field stands then, may be beside the page too: under it, of a table longer than the slide.
+  const boxed = Boolean(seen.dialog) || (!press.menu && !selection.text?.notes && typesBeside(seen.canvasRect) && !(await control.inBox?.overChosen?.()));
   const chosen = {
     // Slides chosen in the list down the side are something chosen too; in a box, what is chosen in it.
     nothing: boxed && control.inBox ? !chosenInBox(control) : selection.text ? JSON.stringify(selection.text.anchor) === JSON.stringify(selection.text.caret) : !selection.shapes.length && !slidesToo,
@@ -192,17 +204,26 @@ async function inSlides(control: Control, press: Press): Promise<Reading> {
 
 async function slideHere(control: Control, seen: { ui: Shown; canvasScale?: number }, { selection, layouts, theme, slides = [] }: Deck, chosen: Chosen): Promise<Here> {
   const master = isMaster(selection);
-  const format = chosen.boxed ? {} : (await control.execute("format.state")) as Shown;
+  const [first] = chosen.picked ? selection.shapes : [];
+  // Asked all at once: the engine answers what waits for it as it draws, and one asked after another waits for the next.
   // Snapping to the grid is a grid option, not a setting of the screen's: asked for with one given as it is, which
   // answers them all and changes nothing (asked with none, the engine opens its Grid Options window).
-  const grid = (await control.execute("view.gridOptions", { smartGuides: Boolean(seen.ui.smartGuides) }).catch(() => null)) as { snap?: boolean } | null;
-  const guides = (await control.execute("guide.list").catch(() => null)) as unknown[] | null;
+  const [format, grid, guides, told] = (await Promise.all([
+    chosen.boxed ? {} : control.execute("format.state"),
+    control.execute("view.gridOptions", { smartGuides: Boolean(seen.ui.smartGuides) }).catch(() => null),
+    control.execute("guide.list").catch(() => null),
+    first === undefined ? null : control.execute("shape.inspect", { id: first }).catch(() => null),
+  ])) as [Shown, { snap?: boolean } | null, unknown[] | null, { shape?: Shape } | null];
+  const { shape } = told ?? {};
+  const { merged, ...colours } = looksOf(shape, selection), tabled = shape?.kind?.type === "table";
   return {
     bold: Boolean(format.bold), italic: Boolean(format.italic), underline: Boolean(format.underline), strike: Boolean(format.strike),
     superscript: Boolean(format.superscript), subscript: Boolean(format.subscript), bullets: Boolean(format.bullets), numbering: Boolean(format.numbering),
     font: text(format.font), size: format.size as number | null, align: text(format.align),
     layouts: [...new Set(layouts.map(({ name }) => name))],
-    ...chosen,
+    ...chosen, colours,
+    // In a table, once a cell of it has the caret or cells are chosen, not with the table chosen whole.
+    ...(tabled && { tabled, table: Boolean(selection.text?.cell || selection.cells?.[0] === first), merged }),
     // A slide master or layout being edited (the theme builder), where the slides' list down the side is the masters'.
     // Its zoom as drawn; fitted to the window where the engine has none of its own (`fit`, as a document's says it).
     view: {
@@ -281,6 +302,8 @@ export function watchHere(control: Control & Pick<EngineControl, "request">, kin
     looking = true;
     while (wanted && !stopped && !composing) {
       wanted = false;
+      // A long table pasted is in seconds after its key: what is chosen once it is.
+      await settled();
       const here = await read().then((found) => found?.here()).catch(() => null);
       if (here && !stopped) shown(here);
     }
@@ -297,8 +320,6 @@ export function watchHere(control: Control & Pick<EngineControl, "request">, kin
     timer = window.setTimeout(() => void look(), settles);
   };
   const pressed = (event: PointerEvent) => {
-    // A menu is about to have the keys of the box, and the engine no longer says what is chosen in it.
-    if (guard && typesBeside(press.page)) chosenInBox(control);
     if (event.target instanceof HTMLCanvasElement) {
       press.at = { x: event.offsetX, y: event.offsetY };
       press.menu = (event.button === 2 || event.ctrlKey) && within(press.page, press.at);
@@ -316,9 +337,10 @@ export function watchHere(control: Control & Pick<EngineControl, "request">, kin
       last = null;
       guard?.moved(false);
     }
-    // Not a slideshow's, whose Enter goes on and Backspace back whatever is chosen under it, nor the Enter that starts one (⌘Enter).
-    const shows = showPlaying() || (event.key === "Enter" && (event.metaKey || event.ctrlKey));
-    if (!shows && guard?.keeps(event)) return;
+    // Not a slideshow's, whose Enter goes on and Backspace back whatever is chosen under it, nor the Enter that starts one
+    // (⌘Enter), nor the one that ends what is being drawn on the slide (SlideDrawing.tsx).
+    const others = showPlaying() || (event.key === "Enter" && (event.metaKey || event.ctrlKey || drawingNow() !== null));
+    if (!others && guard?.keeps(event)) return;
     // The browser's own copying and cutting come of the key after this, of what was chosen as it was pressed.
     if ((event.metaKey || event.ctrlKey) && (/^[cx]$/iu.test(event.key) || event.code === "KeyC" || event.code === "KeyX")) return void window.setTimeout(() => moved());
     comes();

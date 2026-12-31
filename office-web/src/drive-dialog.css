@@ -7,6 +7,10 @@
   border-radius: 50%; animation: drive-wait-turn 1s linear infinite, drive-wait-later 1ms 100ms both; }
 @keyframes drive-wait-turn { to { transform: rotate(360deg); } }
 @keyframes drive-wait-later { from { visibility: hidden; } }
+/* The drive can't be reached (DriveAway.tsx). */
+.drive-away { display: grid; justify-items: center; gap: 12px; box-sizing: border-box; max-width: min(360px, calc(100% - 32px)); padding: 20px 24px; border-radius: 8px;
+  background: var(--panel); color: var(--text); font-size: 14px; line-height: 20px; text-align: center; word-break: keep-all; }
+.drive-away p { margin: 0; }
 .drive-frame[data-waiting], .drive-pane[data-waiting] { visibility: hidden; }
 /* A pane's place says it is coming the same way till the pane shows (DrivePane.tsx): its frame lies over the page, cut to
    that place but while a window opened in it, or what goes past its sides, has the page. */

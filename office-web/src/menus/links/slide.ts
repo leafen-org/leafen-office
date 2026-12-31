@@ -100,6 +100,10 @@ function widthOf(text: string, props: Props, font: string, size: number): number
   return pen.measureText(text).width;
 }
 
+/** The runs of a paragraph of a shape's own words, or of a cell's of its table. */
+const runsOf = (shape: Shape | undefined, cell: [number, number] | undefined, paragraph: number): Run[] =>
+  (cell ? shape?.kind?.rows?.[cell[0]]?.cells?.[cell[1]]?.text : shape?.text)?.paragraphs?.[paragraph]?.runs ?? [];
+
 export const slideLink: LinkAt = async (control, press) => {
   const [deck, seen] = (await Promise.all([control.execute("document.inspect"), control.uiInspect()])) as [Deck, Seen];
   const { text, shapes } = deck.selection;
@@ -110,8 +114,7 @@ export const slideLink: LinkAt = async (control, press) => {
   if (!shape || !box) return null;
   if (text && String(text.anchor) !== String(text.caret)) return null;
   const [paragraph, letter] = text?.caret ?? [0, 0];
-  const words = text?.cell ? shape.kind?.rows?.[text.cell[0]]?.cells?.[text.cell[1]]?.text : shape.text;
-  const runs = (text && words?.paragraphs?.[paragraph]?.runs) || [];
+  const runs = text ? runsOf(shape, text.cell, paragraph) : [];
   const caret = text && (await slideCaretShown(control, scale));
   if (text && !caret) return null;
   // The run pressed: the caret is by the letter nearest the press, on the side of it the press was.
@@ -135,10 +138,16 @@ export const slideLink: LinkAt = async (control, press) => {
       return widthOf([...said].slice(0, Math.max(0, letter - start)).join(""), props ?? {}, props?.font ?? font, (props?.size ?? size) * scale);
     }).reduce((sum, one) => sum + one, 0);
     const left = Math.max(on.left + slide[0] + box.x * scale, caret.left - before);
+    const remove = withoutLink(paragraph, from, runs.slice(first, last + 1), text!.caret);
+    // Put in anew, the words take the place of what is there: only of themselves, as the box came by them.
+    const asShown = async () => {
+      const [{ selection: { text: now } }, its] = (await Promise.all([control.execute("document.inspect"), control.execute("shape.inspect", { id }).catch(() => null)])) as [Deck, { shape?: Shape } | null];
+      return now?.shape === id && String(now.cell) === String(text!.cell) && JSON.stringify(runsOf(its?.shape, now.cell, paragraph)) === JSON.stringify(runs);
+    };
     return {
       ...leads, at: new DOMRect(left, caret.head, Math.max(0, caret.left - left), caret.foot - caret.head), from: 0, edits: true,
       choose: () => control.execute("text.select", { anchor: [paragraph, from], caret: [paragraph, to] }),
-      remove: withoutLink(paragraph, from, runs.slice(first, last + 1), text!.caret),
+      remove: remove && (async (doing) => ((await asShown()) ? remove(doing) : undefined)),
     };
   }
   const leads = !text && leadsTo(control, shape.click, deck);

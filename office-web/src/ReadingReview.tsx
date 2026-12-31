@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon, CaretUpIcon, CloseIcon } from "@leafen/shared-web/icons";
 import { changeGroups } from "./docxMarks";
 import { t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { chooseChange } from "./ReadingMargin";
 import type { Settled } from "./read";
 import "./reading-review.css";
@@ -78,9 +79,9 @@ export function ReadingReview({ onClose }: { onClose: () => void }) {
         </button>
         <button type="button" className="round" title={t("comments.close")} aria-label={t("comments.close")} onClick={onClose}><CloseIcon size={20} /></button>
       </div>
-      <select aria-label={t("review.title")} value={shown} onChange={(event) => setShown(event.target.value as Shown)}>
+      <ListPick aria-label={t("review.title")} value={shown} onChange={(event) => setShown(event.target.value as Shown)}>
         {waysShown.map(([way, label]) => <option key={way} value={way}>{t(label)}</option>)}
-      </select>
+      </ListPick>
       <div className="reading-review-foot">
         <button type="button" className="pill" disabled>{t("tools.rejectAll")}</button>
         <button type="button" className="pill primary" disabled>{t("tools.acceptAll")}</button>

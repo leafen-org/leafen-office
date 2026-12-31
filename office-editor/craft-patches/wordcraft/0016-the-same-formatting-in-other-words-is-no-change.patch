@@ -1,16 +1,16 @@
 diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
-index 865d562..6bc1a4f 100644
+index 4ea48a0..49e6e82 100644
 --- a/crates/engine/src/cmd/tools/compare.rs
 +++ b/crates/engine/src/cmd/tools/compare.rs
-@@ -7,6 +7,7 @@ use super::{
+@@ -8,6 +8,7 @@ use super::{
  use wordcraft_doc::para::OBJ;
  
  mod definitions;
 +mod look;
  mod tables;
  
- /// Compare and Combine take the same settings.
-@@ -44,6 +45,8 @@ struct DiffCtx<'a> {
+ /// Parameters for `review.compare`.
+@@ -54,6 +55,8 @@ struct DiffCtx<'a> {
      table_fallbacks: &'a mut usize,
      changes: usize,
      plain_revised: bool,
@@ -19,43 +19,33 @@ index 865d562..6bc1a4f 100644
  }
  
  /// Changed paragraphs longer than this (in characters) are compared word by word even at
-@@ -143,6 +146,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
+@@ -183,6 +186,7 @@ fn compare_impl(s: &mut Session, v: &Value, accept_deletions: bool) -> CmdResult
              table_fallbacks: &mut table_fallbacks,
              changes: defined,
              plain_revised,
 +            given: look::Given::default(),
          };
          let out = diff_blocks(&mut s.doc, &old, &new, &mut ctx, 0);
-         if compare_notes {
-@@ -446,9 +450,17 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx:
-                     } else {
-                         let mut p = pb.clone();
-                         if ctx.opts.formatting && pa.text == pb.text {
--                            let before = doc.revisions.len();
+         s.doc.body = out;
+@@ -1250,6 +1254,9 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx:
+                             ctx.changes = ctx.changes.saturating_add(1);
+                         }
+                         if ctx.opts.formatting && pa.text == p.text {
 +                            if !ctx.plain_revised {
 +                                look::paragraph_words(doc, &ctx.given, pa, &mut p);
 +                            }
-+                            if p == *pa {
-+                                out.extend(a.cloned());
-+                                (i, j, k) = (i + 1, j + 1, k + 1);
-+                                continue;
-+                            }
-+                            let said = p.clone();
-                             crate::cmd::fmt_revisions::compare_formatting(pa, &mut p, &mut doc.revisions, ctx.author, ctx.date);
--                            if doc.revisions.len() > before || p != *pb {
-+                            if p != said {
+                             if crate::cmd::fmt_revisions::compare_formatting(pa, &mut p, &mut doc.revisions, ctx.author, ctx.date) {
                                  ctx.changes = ctx.changes.saturating_add(1);
                              }
-                         }
-@@ -1493,6 +1505,7 @@ fn diff_table(
-     let a = told.as_ref().unwrap_or(a);
+@@ -2772,6 +2779,7 @@ fn diff_table(
      t.props = strip_table_props(&t.props);
-     t.props.fmt_change = record_prop_change(doc, ctx, strip_table_props(&a.props), &t.props);
+     t.props.fmt_change = record_prop_change(doc, ctx, strip_table_props(&a.props), &t.props)
+         .or_else(|| track_fmt.then(|| preserve_base_fmt(&a.props, &t.props, strip_table_props, |p| &p.fmt_change)).flatten());
 +    let outer = std::mem::replace(&mut ctx.given, look::Given::by(&doc.styles, t.props.style.as_deref()));
      for (ra, rb) in a.rows.iter().zip(&mut t.rows) {
          rb.props = strip_row_props(&rb.props);
-         rb.props.fmt_change = record_prop_change(doc, ctx, strip_row_props(&ra.props), &rb.props);
-@@ -1507,6 +1520,7 @@ fn diff_table(
+         rb.props.fmt_change = record_prop_change(doc, ctx, strip_row_props(&ra.props), &rb.props)
+@@ -2807,6 +2815,7 @@ fn diff_table(
              }
          }
      }
@@ -63,7 +53,17 @@ index 865d562..6bc1a4f 100644
      t
  }
  
-@@ -2134,6 +2148,12 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
+@@ -3800,6 +3809,9 @@ fn emit_same_multi(
+         } else {
+             let src = advance_run(runs_b, &mut idx_b, &mut acc_b, b0, fallback_b);
+             let mut p_b = strip_char_props(src);
++            if ctx.opts.formatting {
++                look::char_words(&doc.styles, &ctx.given, p.props.style.as_deref(), &old_props.formatting(), &mut p_b);
++            }
+             p_b.fmt_change = fmt_prop_change(doc, ctx, old_props.formatting(), &p_b.formatting());
+             let mut out_props = match mode {
+                 Some(mode) => revised_seg_props(&p_b, src, mode),
+@@ -3965,6 +3977,12 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
      // revised side, which carries no paragraph properties of its own, falls back to the original's,
      // stripped the same way, so pre-existing revision state never leaks into the rebuilt paragraph.
      p.props = if plain_revised && b.props.is_empty() { a.props.formatting() } else { b.props.formatting() };
@@ -76,9 +76,9 @@ index 865d562..6bc1a4f 100644
      p.props.fmt_change = fmt_prop_change(doc, ctx, a.props.formatting(), &p.props);
      // The paragraph mark (the formatting typing into the paragraph's end would get) is the revised
      // paragraph's when it comes from a document, and the original's when the revised side is plain
-@@ -2144,6 +2164,9 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
-     } else {
-         CharProps { ins: None, del: None, fmt_change: None, ..b.mark.clone() }
+@@ -3981,6 +3999,9 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
+             ..b.mark.clone()
+         }
      };
 +    if words {
 +        look::char_words(&doc.styles, &ctx.given, style.as_deref(), &a.mark.formatting(), &mut p.mark);
@@ -86,16 +86,16 @@ index 865d562..6bc1a4f 100644
      p.mark.fmt_change = fmt_prop_change(doc, ctx, a.mark.formatting(), &p.mark.formatting());
      let fallback = a.runs.first().map(|r| CharProps { ins: None, del: None, fmt_change: None, ..r.props.clone() }).unwrap_or_default();
      let fallback_b = b.runs.first().map(|r| CharProps { ins: None, del: None, fmt_change: None, ..r.props.clone() }).unwrap_or_default();
-@@ -2163,6 +2186,9 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
+@@ -4007,6 +4028,9 @@ fn word_diff(doc: &mut Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx
                      old_props
                  } else {
-                     let mut p_b = output_props(&mut b_props, tb.get(j), &fallback_b);
+                     let mut p_b = tok_props(tb.get(j), &fallback_b);
 +                    if words {
 +                        look::char_words(&doc.styles, &ctx.given, style.as_deref(), &old_props.formatting(), &mut p_b);
 +                    }
                      p_b.fmt_change = fmt_prop_change(doc, ctx, old_props.formatting(), &p_b.formatting());
-                     p_b
-                 };
+                     let mut out_props = match (mode, tok_source_props(tb.get(j))) {
+                         (Some(mode), Some(src)) => revised_seg_props(&p_b, src, mode),
 diff --git a/crates/engine/src/cmd/tools/compare/definitions.rs b/crates/engine/src/cmd/tools/compare/definitions.rs
 index d81e1f3..134a138 100644
 --- a/crates/engine/src/cmd/tools/compare/definitions.rs

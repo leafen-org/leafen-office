@@ -45,14 +45,16 @@ export function printOf(text: string): string {
 
 const lettersOf = (column: number): string => (column > 0 ? lettersOf(Math.floor((column - 1) / 26)) + String.fromCharCode(65 + ((column - 1) % 26)) : "");
 const columnOf = (letters: string): number => [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0);
-type Area = { left: number; top: number; right: number; bottom: number; whole: boolean };
+/** `from` and `to` are its first and its last cell. */
+type Area = { left: number; top: number; right: number; bottom: number; whole: boolean; from: string; to: string };
 
 /** One range as the engine writes it: "B2", "A1:G7", "A:C", "3:5"; null for several. */
 export function areaOf(range: string): Area | null {
   const found = /^\$?([A-Z]*)\$?(\d*)(?::\$?([A-Z]*)\$?(\d*))?$/u.exec(range);
   if (!found || !(found[1] || found[2])) return null;
   const [, left, top, right = left, bottom = top] = found;
-  return { left: left ? columnOf(left) : 1, top: top ? Number(top) : 1, right: right ? columnOf(right) : 16_384, bottom: bottom ? Number(bottom) : 1_048_576, whole: !left || !top };
+  const area = { left: left ? columnOf(left) : 1, top: top ? Number(top) : 1, right: right ? columnOf(right) : 16_384, bottom: bottom ? Number(bottom) : 1_048_576, whole: !left || !top };
+  return { ...area, from: cellAt(area.left, area.top), to: cellAt(area.right, area.bottom) };
 }
 const cellAt = (column: number, row: number) => `${lettersOf(column)}${row}`;
 
@@ -85,10 +87,16 @@ const windows: Call = ["window.list"];
  * Closes the workbooks opened beside the person's, each by its window's own number and none by its place or by being in
  * front, which the person's own takes as soon as another copy, or anything else, has closed one of them.
  */
-const closing = (listed: Answer[]): Call[] => listed.flatMap(({ value }): Call[] => {
-  const front = ((value ?? []) as { window?: number; index?: number; active?: boolean }[]).find(({ active }) => active);
+const closing = (listed: Answer[]): Call[] => listed.flatMap((one): Call[] => {
+  const front = inFront(one);
   return front?.index ? [["window.close", { window: front.window, force: true }]] : [];
 }).concat([back]);
+/** The window in front, of those listed. */
+const inFront = ({ value }: Answer) => ((value ?? []) as { window?: number; index?: number; active?: boolean }[]).find(({ active }) => active);
+
+/** How many times the engine's own last copy gave way to cells of a workbook beside the person's: what it copied before is had no more but as it is carried. */
+let given = 0;
+export const givenWay = () => given;
 
 /** How many workbooks stand beside the person's now, opened here for a moment. */
 let beside = 0;
@@ -108,9 +116,19 @@ const standsBeside = () => {
   };
 };
 
+let making: Promise<void> | null = null;
+/**
+ * Till the workbooks being made of what was copied are closed; null where none is. They are written in, and the engine,
+ * which says of all it has open at once that something changed, says it of them: the file itself hasn't.
+ */
+export const copyBeside = () => making;
+
 /** Makes the small workbook of what the engine has copied, put at `at`; its bytes, base64, or nothing where it can't. */
 async function bookOf(engine: Room, at: string): Promise<string | undefined> {
   const closed = standsBeside();
+  let made: () => void = () => undefined;
+  const all: Promise<void> = Promise.all([making, new Promise<void>((done) => (made = done))]).then(() => void (making === all && (making = null)));
+  making = all;
   try {
     const answers = await engine.whole([
       ["file.new"],
@@ -127,6 +145,7 @@ async function bookOf(engine: Room, at: string): Promise<string | undefined> {
     return failed(answers) ? undefined : (answers.at(-2)?.value as { base64?: string } | undefined)?.base64;
   } finally {
     closed();
+    made();
   }
 }
 
@@ -202,9 +221,33 @@ export async function pasteCarried(engine: Room, { range, book }: Carried, speci
     back,
   ]).catch((error: unknown) => (closed(), Promise.reject(error)));
   const taken = !failed(answers);
+  given += 1;
   const pasted = taken ? engine.execute(special ? "edit.pasteSpecial" : "edit.paste", special ?? {}) : Promise.reject(new Error("The copied cells couldn't be read."));
   void engine.whole(closing([answers[1], answers[3]])).catch(() => undefined).finally(closed);
   return pasted;
+}
+
+/**
+ * What the cells of a small workbook's `areas` take, and nothing else of them, on the same cells of the person's: each is
+ * pasted by `paste`, told its first cell, with the person's workbook in front. It rejects where the engine does.
+ */
+export async function pasteRules(engine: Room, book: string, areas: string[], paste: (at: string) => Promise<unknown>): Promise<void> {
+  const closed = standsBeside();
+  let listed: Answer[] = [];
+  try {
+    const answers = await engine.whole([["file.new"], windows, ["file.open", { name: "copied.xlsx", base64: book }], windows, back]);
+    listed = [answers[1], answers[3]];
+    const index = inFront(answers[3])?.index;
+    if (failed(answers) || !index) throw new Error("The rule couldn't be read.");
+    for (const area of areas) {
+      given += 1;
+      if (failed(await engine.whole([["window.activate", { index }], ["edit.copy", { range: area }], back]))) throw new Error("The rule couldn't be copied.");
+      await paste(area.split(":")[0]);
+    }
+  } finally {
+    await engine.whole(closing(listed)).catch(() => undefined);
+    closed();
+  }
 }
 
 /** A copy's words as rows of cells, as programs put a table on the clipboard: tabs between cells, a cell with a tab, a quote or a line end of its own in quotes. */

@@ -7,8 +7,9 @@
 // replace.
 import { useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon, CloseIcon } from "@leafen/shared-web/icons";
+import { CloseIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "../i18n";
+import { ListPick } from "../ListPick";
 import type { Found } from "./FindBox";
 
 type Place = { r: number; c: number; text: string };
@@ -116,12 +117,9 @@ export function ReadingFindReplace({ onClose }: { onClose: () => void }) {
           <span>{t("findReplace.replace")}</span>
           <input disabled aria-label={t("findReplace.replace")} />
           <span>{t("findReplace.search")}</span>
-          <span className="select">
-            <select value={within} aria-label={t("findReplace.search")} onChange={(event) => setWithin(event.target.value as typeof within)}>
-              {scopes.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-            </select>
-            <CaretDownIcon size={16} />
-          </span>
+          <ListPick className="select" value={within} aria-label={t("findReplace.search")} onChange={(event) => setWithin(event.target.value as typeof within)}>
+            {scopes.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </ListPick>
         </div>
         <div className="find-checks">
           <label className="check-line"><input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} />{t("findReplace.matchCase")}</label>

@@ -1,6 +1,7 @@
 // The small window that asks for what a menu's line needs — a name, a
 // number, a comment's words — where the engine has no window of its own for it.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import "../ask-window.css";
 import { HelpIcon } from "@leafen/shared-web/icons";
@@ -8,8 +9,9 @@ import { useDraft, useGoesIn } from "../drafts";
 import { drawn } from "../engineCalls";
 import { sentByKeys } from "../entered";
 import { t, type MessageKey } from "../i18n";
+import { ListPick } from "../ListPick";
 import { useSeen } from "./seen";
-import type { Ask, Field } from "./types";
+import type { Ask, AskRead, Field } from "./types";
 
 /** What is said under a field: a line, or more of them one after another. */
 const saidAbout = (about: MessageKey | MessageKey[]) => [about].flat().map((line) => t(line)).join(" ");
@@ -21,12 +23,24 @@ export function AskWindow({ ask: asked, onClose, onFailed }: {
   onFailed: (error: unknown) => void;
 }) {
   // What is read of it as it opens; till then it has the keys, but isn't seen (seen.ts).
-  const [read, setRead] = useState<Partial<Ask> | null>(asked.before ? null : {});
+  const [read, setRead] = useState<AskRead | null>(asked.before ? null : {});
   const ask = { ...asked, ...read }, seen = useSeen(read !== null);
   const closes = useRef(onClose);
   closes.current = onClose;
-  useEffect(() => void asked.before?.then((found = {}) => (found ? setRead(found) : closes.current()), () => closes.current()), [asked.before]);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(ask.fields.map(({ name, value = "" }) => [name, value])));
+  // Whether a letter is being put together in it, and what waits for its end.
+  const composing = useRef(false), ends = useRef<(() => void) | null>(null);
+  useEffect(() => void asked.before?.then((found = {}) => {
+    if (!found) return closes.current();
+    setRead(found);
+    // What was typed by then goes on after what a field turns out to have, there before the next letter: one that came first
+    // would say all of the field without it.
+    const { fields } = found;
+    if (!fields) return;
+    const joins = () => flushSync(() => setValues((now) => ({ ...now, ...Object.fromEntries(fields.map(({ name, value = "" }) => [name, value + (now[name] ?? "")])) })));
+    if (composing.current) ends.current = joins;
+    else joins();
+  }, () => closes.current()), [asked.before]);
   const [busy, setBusy] = useState(false);
   const missing = ask.fields.some(({ name, optional, kind }) => kind !== "check" && !optional && !values[name]?.trim());
   // A comment's words, written and not added yet.
@@ -98,7 +112,7 @@ export function AskWindow({ ask: asked, onClose, onFailed }: {
       <label key={name} className="field">
         <span>{text ?? t(label)}</span>
         {kind === "choice" ? (
-          <select {...common}>{choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>
+          <ListPick className="select" {...common}>{choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</ListPick>
         ) : kind === "lines" ? (
           <textarea {...common} rows={4} />
         ) : (
@@ -112,6 +126,7 @@ export function AskWindow({ ask: asked, onClose, onFailed }: {
   return (
     <div className="scrim" style={seen ? undefined : { opacity: 0 }}>
       <form ref={form} className="dialog ask" role="dialog" aria-modal="true" aria-labelledby="ask-title"
+        onCompositionStart={() => (composing.current = true)} onCompositionEnd={() => (composing.current = false, ends.current?.(), ends.current = null)}
         onKeyDown={(event) => fieldEscape(event) ? (event.stopPropagation(), close()) : void sentByKeys(event, () => form.current?.requestSubmit())} onSubmit={(event) => (event.preventDefault(), press())}>
         <h2 id="ask-title">{ask.titled ?? t(ask.title)}</h2>
         {(ask.said || ask.says) && <p className="dialog-said">{ask.said ?? t(ask.says!)}</p>}

@@ -68,18 +68,30 @@ a.home-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
   .office-head .head-present { width: 40px; height: 40px; padding: 0; justify-content: center; }
   .head-present-split > .head-present > svg { display: block; }
 }
-/* Moving the file, a shortcut to it and its details are in the File menu too. */
-@media (max-width: 560px) { .head-line > .round:not(.head-star) { display: none; } }
+/* Moving the file, a shortcut to it and its details are in the File menu too; that it can't be taken is told here in any window. */
+@media (max-width: 560px) { .head-line > .round:not(.head-star, .head-held) { display: none; } }
 /* In a very narrow window, a zoomed page, the star and then the history (File has it too) give way. */
 @media (max-width: 450px) { .head-line > .head-star { display: none; } }
 @media (max-width: 400px) { .office-head > .head-history { display: none; } }
+/* A presentation's Slideshow and its list take the name's room: each of those gives way sooner there, and then the
+   comments, which View has too — its list has what no menu does and stays, narrower, all set closer. */
+@media (max-width: 640px) { .office-head:has(.head-present-split) .head-line > .round:not(.head-star, .head-held) { display: none; } }
+@media (max-width: 530px) { .office-head:has(.head-present-split) .head-line > .head-star { display: none; } }
+@media (max-width: 500px) { .office-head:has(.head-present-split) > .head-history { display: none; } }
+/* Not on a phone, whose head has no menus. */
+@media (max-width: 450px) and (pointer: fine) {
+  .office-head:has(.head-present-split), .office-head:has(.head-present-split) .head-line { gap: 4px; }
+  .office-head:has(.head-present-split):has(.menu-bar) > .head-comments { display: none; }
+  .office-head .head-present-split > .head-present-more { width: 24px; }
+}
+@media (max-width: 340px) and (pointer: fine) { .office-head:has(.menu-bar) > .head-comments { display: none; } }
 
 /* A phone reads the file: the name takes what is left, and its marks, the state, the history and the menu bar
    step aside, its head the one line of a file without menus. */
 @media (max-width: 600px) and (pointer: coarse) {
   .office-head, .office-head:has(.menu-bar) { gap: 6px; padding-inline: 8px; min-width: 0; }
   .office-head .head-middle { overflow: hidden; }
-  .office-head .head-line > :is(.round, .outside-mark) { display: none; }
+  .office-head .head-line > :is(.round:not(.head-held), .outside-mark) { display: none; }
   .office-head :is(.save-state, .file-status), .office-head > .head-history, .office-head .menu-bar { display: none; }
   .office-head:has(.menu-bar) { --beside-menus: 0; align-items: center; padding-block: 0; }
   .office-head:has(.menu-bar) > :is(.account, .toast) { margin-top: 0; }
@@ -89,6 +101,17 @@ a.home-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
   .office-head:has(> .head-ask) > .head-gap { display: none; }
   .office-head > .head-ask {
     display: block; flex: 0 1 auto; min-width: 0; margin-inline-start: auto;
+    overflow: hidden; text-overflow: ellipsis; line-height: 38px;
+  }
+}
+
+/* The mark of a file that can't be taken stays whole beside the name's first letters: Request edit access gives way to it. */
+@media (max-width: 450px) {
+  .office-head:has(.head-held) { min-width: 0; }
+  .office-head:has(.head-held) .head-line { gap: 2px; }
+  .office-head:has(> .head-ask):has(.head-held) > .head-middle { flex: 1 0 70px; min-width: 70px; }
+  .office-head:has(.head-held) > .head-ask {
+    display: block; flex: 0 1 auto; min-width: 0; padding-inline: 8px;
     overflow: hidden; text-overflow: ellipsis; line-height: 38px;
   }
 }
@@ -105,7 +128,7 @@ a.home-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .file-status > .save-state { color: inherit; line-height: 20px; padding-inline: 2px 4px; }
 .file-status > .save-state.at-rest { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
 .status-card {
-  position: fixed; z-index: 20; width: 330px; overflow: hidden; outline: none;
+  position: fixed; z-index: 20; width: min(330px, 100vw - 16px); overflow: hidden; outline: none;
   border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 2px 6px 2px var(--shade-15), 0 1px 2px var(--shade-30);
 }
 .status-card > h2 {
@@ -117,7 +140,7 @@ a.home-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .status-offline p { margin: 0; }
 .status-offline .pill { justify-self: end; margin-top: 22px; min-width: 72px; height: 40px; justify-content: center; text-decoration: none; }
 
-/* The early access card is under what opens over the page — a menu, the version history, a window — and in an
+/* A card in the window's corner is under what opens over the page — a menu, the version history, a window — and in an
    editor stands over its foot, a workbook's sheets and the engine's status line with its zoom, not on it; on a home
    over the round button of a new file, and the gallery's that comes over it as it is pointed at where the templates are hidden. */
 body { --leafen-early-access-layer: 8; }
@@ -134,8 +157,13 @@ body:has(.start-float.plain) { --leafen-early-access-offset: 72px; }
   body:has(.office-body.with-comments) { --leafen-early-access-offset: 45vh; }
   body:has(.office-body.with-comments .office-stage) { --leafen-early-access-offset: calc(45vh + 44px); }
 }
-/* At a phone's width the card stands over the bottom of the home's files: the home leaves its room under the last. */
-@media (max-width: 600px) { .home::after { content: ""; flex: none; block-size: var(--leafen-early-access-room, 0px); } }
+/* At a phone's width the cards stand over the bottom of the home's files, on the round button: the home leaves their room and its under the last,
+   and keeps the button at the window's foot, which that room had lifted under them. */
+@media (max-width: 600px) {
+  .home { --lift: var(--leafen-early-access-offset, 0px); }
+  .home::after { content: ""; flex: none; block-size: calc(var(--leafen-corner-room, 0px - var(--lift)) + var(--lift)); }
+  .start-float-room { order: 1; }
+}
 /* The band over the head that says the person's access to the file changed, or that it was locked: its words, what can be done at the end. */
 .fate-band { background: var(--accent-soft); color: var(--text); }
 .office:has(> .fate-band) { grid-template-rows: auto auto auto 1fr; }

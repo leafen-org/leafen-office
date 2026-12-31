@@ -1,0 +1,107 @@
+diff --git a/crates/doc/src/settings.rs b/crates/doc/src/settings.rs
+index 1c3f4b5..9b3a3be 100644
+--- a/crates/doc/src/settings.rs
++++ b/crates/doc/src/settings.rs
+@@ -151,6 +151,11 @@ pub struct Settings {
+     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
+     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
+     pub allow_space_of_same_style_in_table: bool,
++    /// East Asian letters drawn in another font than the one their run names (its East Asian one, or one that has them) leave
++    /// their line as tall as the named one makes it. Said by a document variable (`w:docVar` `LeafenLineHeightFromRunFont`),
++    /// which documents made new have: without it a line grows to the font it is drawn in.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub line_height_from_run_font: bool,
+     /// `w:doNotSuppressIndentation` (a `.doc`'s `Copts.fWW11IndentRules`): Word 2003's indent
+     /// rules beside floating objects. An unnumbered paragraph's line starts right after a floating
+     /// object before it on the line, its own indent ignored (ECMA-376 Part 4 §14.8.3.12). Word 2013's
+@@ -357,6 +362,7 @@ impl Default for Settings {
+             sum_paragraph_spacing: false,
+             do_not_expand_shift_return: false,
+             allow_space_of_same_style_in_table: false,
++            line_height_from_run_font: false,
+             do_not_suppress_indentation: false,
+             grid_h: DEFAULT_GRID,
+             grid_v: DEFAULT_GRID,
+diff --git a/crates/layout/src/cache.rs b/crates/layout/src/cache.rs
+index d7b54dd..7ddd6e8 100644
+--- a/crates/layout/src/cache.rs
++++ b/crates/layout/src/cache.rs
+@@ -162,6 +162,7 @@ pub(crate) fn env_hash(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOpt
+     doc.settings.effective_compat_mode().hash(&mut h);
+     // ODF changes inline drawing heights and the origin of default tab stops.
+     doc.settings.odf.as_ref().map(|odf| odf.tabs_from_indent).hash(&mut h);
++    doc.settings.line_height_from_run_font.hash(&mut h);
+     opts.show_hidden.hash(&mut h);
+     opts.hide_deleted.hash(&mut h);
+     opts.hide_marked.hash(&mut h);
+diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
+index 3bcb1a6..a5bae07 100644
+--- a/crates/layout/src/para/builder.rs
++++ b/crates/layout/src/para/builder.rs
+@@ -311,8 +311,12 @@ impl<'a> Builder<'a> {
+             // A character Times New Roman's metric twin lacks that Times New Roman covers: Word
+             // sets it in Times New Roman, so the line is as tall as the twin's, not the taller
+             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the
+-            // real Times New Roman keep the fallback face's height.
+-            None if twin_height => {
++            // real Times New Roman keep the fallback face's height — but East Asian text in a document
++            // whose lines go by the fonts its runs name: Hangul typed after Latin letters moves
++            // nothing there.
++            None if twin_height
++                || (face_override.is_some() && face.is_east_asian() && self.env.doc.settings.line_height_from_run_font) =>
++            {
+                 let (a, d) = wordcraft_fonts::word::line_metrics(&r.face);
+                 let k = face.upem / r.face.upem.max(1.0);
+                 (a * k, d * k)
+diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
+index c5f3db4..61543b9 100644
+--- a/crates/layout/src/tests.rs
++++ b/crates/layout/src/tests.rs
+@@ -31,6 +31,7 @@ mod numeral;
+ mod pages;
+ mod picture_glue;
+ mod picture_glue_touching;
++mod run_font_lines;
+ mod styleref;
+ mod table_contact;
+ mod table_first_line;
+diff --git a/crates/layout/src/tests/run_font_lines.rs b/crates/layout/src/tests/run_font_lines.rs
+new file mode 100644
+index 0000000..9c05e09
+--- /dev/null
++++ b/crates/layout/src/tests/run_font_lines.rs
+@@ -0,0 +1,34 @@
++//! A document that says its lines are as tall as the fonts its runs name (`Settings::line_height_from_run_font`): Hangul
++//! typed after Latin letters leaves its line, and everything below it, where it was. One that doesn't is as it always was.
++
++use crate::*;
++use wordcraft_doc::props::LineSpacing;
++
++/// The heights of the lines of `text`, a paragraph in Arial whose East Asian letters are to be in `east_asian`, at `spacing`.
++fn heights(text: &str, east_asian: Option<&str>, spacing: LineSpacing, from_run_font: bool) -> Vec<(f32, f32)> {
++    let mut d = Document::from_text(text);
++    d.settings.line_height_from_run_font = from_run_font;
++    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
++    p.props.line_spacing = Some(spacing);
++    for c in p.runs.iter_mut().map(|r| &mut r.props).chain([&mut p.mark]) {
++        (c.font, c.font_ea) = (Some("Arial".into()), east_asian.map(Into::into));
++    }
++    p.touch();
++    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
++    let lines = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.lines.clone()) } else { None }).unwrap();
++    lines.iter().map(|l| (l.height, l.baseline)).collect()
++}
++
++#[test]
++fn hangul_after_latin_letters_leaves_the_line_as_tall_as_it_was() {
++    crate::test_fonts();
++    for spacing in [LineSpacing::Multiple(1.0), LineSpacing::Multiple(1.15), LineSpacing::AtLeast(6.0)] {
++        for font in [None, Some("Malgun Gothic"), Some("Batang")] {
++            let latin = heights("Typed", font, spacing, true);
++            assert_eq!(heights("Typed", font, spacing, false), latin, "Latin letters alone are as they were");
++            for text in ["Typed 가", "가나다", "Typed 漢字 かな"] {
++                assert_eq!(heights(text, font, spacing, true), latin, "{text} in {font:?} at {spacing:?}");
++            }
++        }
++    }
++}

@@ -12,6 +12,7 @@ import { formatNumber, type MessageKey, t } from "./i18n";
 import { useChangesPreview, type AsIf } from "./changesPreview";
 import "./reading-review.css";
 import { noted } from "./joined";
+import { ListPick } from "./ListPick";
 
 type Shown = "shown" | AsIf;
 type Run = (command: string, params?: object) => Promise<unknown>;
@@ -27,9 +28,9 @@ export function EditorReview({ control, run, seen, ran, bytes, onAsIf, onClose }
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     let gone = false;
-    void suggestionsOf(control).then((all) => gone || setCount(all.length), () => undefined);
+    void suggestionsOf(control, bytes()).then((all) => gone || setCount(all.length), () => undefined);
     return () => void (gone = true);
-  }, [control, seen]);
+  }, [control, bytes, seen]);
   const counted = (label: MessageKey) => (count === null ? t(label) : noted(t(label), formatNumber(count)));
   const asIf = shown === "shown" ? null : shown;
   useChangesPreview(asIf, bytes, run);
@@ -42,16 +43,16 @@ export function EditorReview({ control, run, seen, ran, bytes, onAsIf, onClose }
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   const inTurn = (work: () => Promise<unknown>) => void (turn.current = turn.current.then(work).catch(() => undefined).finally(ran));
   const go = (way: "next" | "before") => (setGoneTo(true), inTurn(async () => {
-    const here = await suggestionHere(control);
+    const here = await suggestionHere(control, bytes());
     if (here.all.length) await goToSuggestion(control, here.all[here[way]]);
   }));
   // The one gone to, whole, and on to the next.
   const settle = (way: "accept" | "reject") => inTurn(async () => {
-    const here = await suggestionHere(control);
+    const here = await suggestionHere(control, bytes());
     const one = here.all[here.at >= 0 ? here.at : here.next];
     if (!one) return;
     await settleSuggestion(control, one, way);
-    const left = await suggestionHere(control);
+    const left = await suggestionHere(control, bytes());
     setCount(left.all.length);
     if (left.all.length) await goToSuggestion(control, left.all[left.at >= 0 ? left.at : left.next]);
   });
@@ -84,11 +85,11 @@ export function EditorReview({ control, run, seen, ran, bytes, onAsIf, onClose }
         </button>
         <button type="button" className="round" title={t("comments.close")} aria-label={t("comments.close")} onClick={onClose}><CloseIcon size={20} /></button>
       </div>
-      <select aria-label={t("review.title")} value={shown} onChange={(event) => show(event.target.value as Shown)}>
+      <ListPick aria-label={t("review.title")} value={shown} onChange={(event) => show(event.target.value as Shown)}>
         <option value="shown">{t("review.shown")}</option>
         <option value="accepted">{t("review.previewAccepted")}</option>
         <option value="rejected">{t("review.previewRejected")}</option>
-      </select>
+      </ListPick>
       <div className="reading-review-foot">
         {split ? splitOf("reject", "tools.rejectAll", false) : <button type="button" className="pill quiet" disabled={none} onClick={() => all("review.rejectAll")}>{t("tools.rejectAll")}</button>}
         {split ? splitOf("accept", "tools.acceptAll", true) : <button type="button" className="pill primary" disabled={none} onClick={() => all("review.acceptAll")}>{t("tools.acceptAll")}</button>}

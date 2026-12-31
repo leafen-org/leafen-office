@@ -11,8 +11,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { EditIcon, PersonIcon } from "@leafen/shared-web/icons";
-import { changeGroups, commentRanges, markChanges, noteMark, pictured, readMarks, symbolMark, type Marks } from "./docxMarks";
-import { spokenBundle, t } from "./i18n";
+import { changeGroups, commentRanges, markChanges, noteMark, pictured, readMarks, symbolMark, type Marks, type Unseen } from "./docxMarks";
+import { spokenBundle, t, type MessageKey } from "./i18n";
 import { cardEdge, cardGap, CardHead, cardsApart, cardTops, madeWhen, narrowestCard, suggestedWords, widestCard, type Side } from "./marginCards";
 import type { Line } from "./menus/types";
 import { toastFor } from "./motion";
@@ -31,16 +31,20 @@ const highlightName = "doc-comments";
 const choosing = new EventTarget();
 export const chooseChange = (first: HTMLElement | null) => choosing.dispatchEvent(new CustomEvent("choose", { detail: first }));
 
-/** One side of a suggestion, as the file has it, whole where a page ends in it: its words, and the notes and pictures among them. */
+/** What nothing is drawn of, by its name in the menus, as the cards beside a document edited have it (EditorMarginCards.tsx). */
+const unseen: Record<Unseen, MessageKey> = { page: "insert.pageBreak", column: "insert.columnBreak", line: "margin.paragraph", field: "param.field" };
+/** One side of a suggestion, as the file has it, whole where a page ends in it: its words, and the notes and pictures among them, or else what nothing is drawn of. */
 function sideOf(parts: HTMLElement[], marks: Marks): Side | undefined {
   if (!parts.length) return undefined;
   // What is written in a note is told with its number.
   const own = parts.filter((part) => part.dataset.within === undefined).map((part) => ({ part, held: marks.changes[Number(part.dataset.change)] }));
-  const said = own.map(({ part, held }) => (!held || held.text.includes(symbolMark) ? part.textContent ?? "" : held.text.replaceAll(noteMark, "")));
-  return {
-    words: said.join(parts[0].dataset.row ? " " : ""),
-    things: own.flatMap(({ part, held }) => [...(held?.notes ?? []).map(({ kind, text }) => ({ name: t(`insert.${kind}`), words: text })), ...(pictured(part) ? [{ name: t("insert.image") }] : [])]),
-  };
+  const said = own.map(({ part, held }) => (held?.unseen && held.unseen !== "field" ? "\n" : !held || held.text.includes(symbolMark) ? part.textContent ?? "" : held.text.replaceAll(noteMark, "")));
+  const { row } = parts[0].dataset;
+  const words = (row ? said.filter((one) => one.trim()).join(" ") : said.join("")).replace(/^\n+|\n+$/gu, "");
+  const things = own.flatMap(({ part, held }) => [...(held?.notes ?? []).map(({ kind, text }) => ({ name: t(`insert.${kind}`), words: text })), ...(pictured(part) ? [{ name: t("insert.image") }] : [])]);
+  if (words.trim() || things.length) return { words, things };
+  const nothing = (["field", "page", "column", "line"] as const).find((one) => own.some(({ held }) => held?.unseen === one));
+  return { words: nothing ? "" : words, things: nothing ? [{ name: t(row ? "insert.table" : unseen[nothing]) }] : [], slight: nothing !== "field" };
 }
 /** A suggestion's card words: what it puts in, takes out, or what it replaces with what. */
 function suggested(parts: HTMLElement[], marks: Marks): ReactNode {
@@ -64,7 +68,8 @@ export function useReadingMargin({ root: drawnRoot, bytes }: { root: HTMLElement
   state.current = { way };
   useEffect(() => {
     const file = on ? bytes() : null;
-    if (file) void readMarks(file).then(setMarks, () => setMarks(null));
+    // One resolved has no card, as in the editor.
+    if (file) void readMarks(file).then((all) => setMarks({ ...all, comments: all.comments.filter(({ resolved }) => !resolved) }), () => setMarks(null));
   }, [on, bytes]);
   // The cards of what is drawn, read again as the light view draws or cuts its pages anew.
   useEffect(() => {

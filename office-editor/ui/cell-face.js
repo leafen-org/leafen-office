@@ -10,12 +10,12 @@ import { kerningOf, kernTable } from "./kerning.js";
 const viewOf = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** The letters that are the Latin face's where it has them, the most written first: those of Europe, and the marks and signs among them. */
-const its = [[0x20, 0x7E], [0xA0, 0x17F], [0x2010, 0x2044], [0x20A0, 0x20BF], [0x2116, 0x2122], [0x370, 0x3FF], [0x400, 0x45F], [0x1E00, 0x1EFF], [0x180, 0x24F], [0x2B0, 0x2FF], [0x460, 0x52F]];
+export const its = [[0x20, 0x7E], [0xA0, 0x17F], [0x2010, 0x2044], [0x20A0, 0x20BF], [0x2116, 0x2122], [0x370, 0x3FF], [0x400, 0x45F], [0x1E00, 0x1EFF], [0x180, 0x24F], [0x2B0, 0x2FF], [0x460, 0x52F]];
 /** Those of them kerned: English's and western Europe's, and the quotation marks. */
 const kerned = (code) => code < 0x180 || (code >= 0x2018 && code <= 0x201E);
 
 /** A number as an outline of CFF's says it. */
-const said = (number) => (number >= -107 && number <= 107 ? [number + 139] : [28, (number >> 8) & 0xFF, number & 0xFF]);
+export const said = (number) => (number >= -107 && number <= 107 ? [number + 139] : [28, (number >> 8) & 0xFF, number & 0xFF]);
 
 /** A TrueType outline as CFF has one, `scale` as large: its curves of one point between two as ones of two. */
 function drawn(contours, scale) {
@@ -52,7 +52,7 @@ function drawn(contours, scale) {
 }
 
 /** A Latin face, read: its letters' glyphs, each one's outline and width at 1000 to the em, and its lines. */
-function latinOf(bytes) {
+export function latinOf(bytes) {
   const cff = readFont(bytes), tables = cff ? readTables(bytes) : tablesOf(bytes), glyphs = cff ? null : glyphsOf(tables);
   const scale = 1000 / viewOf(tables.get("head")).getUint16(18);
   return {

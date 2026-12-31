@@ -1,14 +1,13 @@
 // PowerPoint files' menu lines past slides.ts, where DeckCraft has a command
-// for them: Insert › Shape's four galleries and Line's arrow, Format › Text's
+// for them: Insert › Shape's four galleries, Format › Text's
 // character spacing and colours, paragraph spacing, list options and
 // arrowheads, Slide › Move slide, Arrange › Image, Tools › Spelling and
 // Preferences.
-import { t, type MessageKey } from "../i18n";
+import type { MessageKey } from "../i18n";
+import { draws } from "./drawnShape";
 import { named, runs, under, type Do, type Doing, type Here, type Line } from "./types";
 
-/** Where a shape put in from a menu stands: the middle of a wide slide, in points. */
-const middle = (width: number, height: number) => [480 - width / 2, 270 - height / 2, width, height];
-const shapeLine = (preset: string): Line => ({ label: `preset.${preset}` as MessageKey, do: (doing) => doing.run("shape.insert", { preset, rect: middle(160, 100) }) });
+const shapeLine = (preset: string): Line => ({ label: `preset.${preset}` as MessageKey, do: draws({ preset }) });
 /** Insert › Shape, four galleries: shapes, arrows, callouts and equation shapes, by the presets Office keeps them as. */
 const galleries: [MessageKey, string[]][] = [
   ["shape.shapes", [
@@ -39,15 +38,6 @@ const galleries: [MessageKey, string[]][] = [
   ]],
 ];
 export const shapeGalleries: Line[] = galleries.map(([label, presets]) => under(label, presets.map(shapeLine)));
-
-/** Insert › Line's Arrow: a straight line with an arrowhead at its end. */
-export const arrowLine: Line = {
-  label: "shape.arrow", finishing: ["shape.line"],
-  do: async (doing) => {
-    await doing.run("shape.insert", { preset: "straightConnector1", rect: middle(200, 0) });
-    await doing.run("shape.line", { tail: "triangle" });
-  },
-};
 
 /** Format › Text › Character spacing: four steps in points, and a custom one. */
 export const characterSpacing: Line = under("format.characterSpacing", [
@@ -119,32 +109,6 @@ export const slideMoves: Line = under("slides.move", [
   { label: "slides.moveDown", do: moved("down"), off: atEnd, finishing: ["slide.go", "slide.selectSlides"] },
   { label: "slides.moveEnd", do: moved("end"), off: atEnd, own: true, alsoKeys: "Mod+Shift+Down", ownWhen: inList, finishing: ["slide.go", "slide.selectSlides"] },
 ], { off: (here) => atStart(here) && atEnd(here) });
-
-/** The commands that give a layout its places for a date, a footer and a number. */
-export const numberPlaces = ["edit.undo", "slide.go", "view.slideMaster", "master.placeholders", "view.closeMaster"];
-type Numbered = { shapes?: { placeholder?: string | null }[]; layout?: string };
-/**
- * Insert › Slide numbers: where the caret is in a text, there; else on every slide. The engine puts a number where a
- * slide's layout has a place for one, and nothing without a word where it has none, as in many a received file: such a
- * layout is given its places first, as the engine has them.
- */
-export const slideNumber: Do = async (doing) => {
-  const { selection, slides = [] } = ((await doing.run("document.inspect")) ?? {}) as { selection?: { slide?: number; text?: unknown; target?: { kind?: string } }; slides?: unknown[] };
-  if (!selection || selection.text || selection.target?.kind !== "slides") return void (await doing.run("insert.slideNumber"));
-  const lacking = async () => ((await Promise.all(slides.map((_, index) => doing.run("slide.inspect", { index })))) as (Numbered | undefined)[])
-    .map((slide, index) => ({ index, layout: slide?.layout, has: !slide || Boolean(slide.shapes?.some(({ placeholder }) => placeholder === "sldNum")) })).filter(({ has }) => !has);
-  if (!(await lacking()).length) return doing.tell?.(t("slides.allNumbered"));
-  await doing.run("insert.slideNumber");
-  const without = await lacking();
-  const layouts = without.filter(({ layout }, at) => without.findIndex((one) => one.layout === layout) === at);
-  if (!layouts.length) return;
-  // The step it left taken back, then together, so that none of it is seen: each slide's own layout is the one opened.
-  await doing.run("edit.undo");
-  await Promise.all([
-    ...layouts.flatMap(({ index }) => [doing.run("slide.go", { index }), doing.run("view.slideMaster"), doing.run("master.placeholders", { footers: true }), doing.run("view.closeMaster")]),
-    doing.run("slide.go", { index: selection.slide ?? 0 }), doing.run("insert.slideNumber"),
-  ]);
-};
 
 /** Tools › Spelling: the engine's check, and the person's own dictionary. */
 export const spelling: Line = under("tools.spellCheck", [

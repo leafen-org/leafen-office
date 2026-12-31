@@ -117,7 +117,7 @@ export function hwpx(title, look, blocks) {
   const section = parts["Contents/section0.xml"].toString("utf8").replace(/<hp:linesegarray>.*?<\/hp:linesegarray>/gsu, "")
     .replace(/(<hp:p id="0" paraPrIDRef=")0(".*)<hp:run charPrIDRef="0"><hp:t><\/hp:t><\/hp:run><\/hp:p>/su, (_, opened, held) => `${opened}${paragraphs({ spacing: 100 })}${held}</hp:p>`)
     .replace(/<\/hs:sec>$/u, () => `${body}</hs:sec>`);
-  // The first of its text, which it keeps for windows that list files; a save makes it anew (src/hangulPreview.ts).
+  // The first of its text, which it keeps for windows that list files; a save makes it anew (shared-web/src/hangulPreview.js).
   const summary = [...section.matchAll(/<hp:t>([^<]+)<\/hp:t>/gu)].map(([, words]) => words.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, "\"").replace(/&amp;/gu, "&")).join("\r\n").slice(0, 1023);
   const made = { ...parts, "Contents/header.xml": header, "Contents/section0.xml": section, "Preview/PrvText.txt": summary };
   delete made["META-INF/rhwp-hwp5-origin"];

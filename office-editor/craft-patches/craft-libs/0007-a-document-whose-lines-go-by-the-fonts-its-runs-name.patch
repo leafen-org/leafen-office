@@ -1,10 +1,10 @@
 diff --git a/crates/docx/src/read/meta.rs b/crates/docx/src/read/meta.rs
-index 70c1886..978338e 100644
+index 525a8e60..6e1000e8 100644
 --- a/crates/docx/src/read/meta.rs
 +++ b/crates/docx/src/read/meta.rs
-@@ -53,6 +53,10 @@ impl Reader<'_> {
-                     s.sum_paragraph_spacing = k.children("w:doNotUseHTMLParagraphAutoSpacing").any(on_off);
+@@ -54,6 +54,10 @@ impl Reader<'_> {
                      s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
+                     s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);
                  }
 +                "w:docVars" => {
 +                    let name = craft_wordmodel::Settings::LINE_HEIGHT_VARIABLE;
@@ -14,7 +14,7 @@ index 70c1886..978338e 100644
                  "w:doNotTrackMoves" => s.track_moves = !on_off(k),
                  "w:defaultTabStop" => {
 diff --git a/crates/docx/src/write/settings.rs b/crates/docx/src/write/settings.rs
-index b9e67c3..fd3a282 100644
+index 4731f4ed..3ef553ce 100644
 --- a/crates/docx/src/write/settings.rs
 +++ b/crates/docx/src/write/settings.rs
 @@ -120,6 +120,11 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
@@ -30,10 +30,10 @@ index b9e67c3..fd3a282 100644
          math::math_pr(&mut w, m);
      }
 diff --git a/crates/docx/tests/it/fixtures.rs b/crates/docx/tests/it/fixtures.rs
-index 0240da0..2759d3b 100644
+index b83eff76..5b49705a 100644
 --- a/crates/docx/tests/it/fixtures.rs
 +++ b/crates/docx/tests/it/fixtures.rs
-@@ -1292,6 +1292,31 @@ fn table_contextual_spacing_compatibility_flag_is_read() {
+@@ -1328,6 +1328,31 @@ fn table_contextual_spacing_compatibility_flag_is_read() {
      }
  }
  
@@ -66,13 +66,24 @@ index 0240da0..2759d3b 100644
  fn compatibility_mode_is_read_and_defaults_to_word_2007() {
      let compat = |v: &str| {
 diff --git a/crates/docx/tests/it/row_property_exceptions.rs b/crates/docx/tests/it/row_property_exceptions.rs
-index 591b0e2..838dfe0 100644
+index 0607b356..5cf775fe 100644
 --- a/crates/docx/tests/it/row_property_exceptions.rs
 +++ b/crates/docx/tests/it/row_property_exceptions.rs
-@@ -17,9 +17,13 @@ pub fn docx(body: &str) -> Vec<u8> {
+@@ -3,7 +3,7 @@
+ 
+ use std::io::{Read, Write};
+ 
+-fn docx(body: &str) -> Vec<u8> {
++pub fn docx(body: &str) -> Vec<u8> {
+     let root = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+     let doc = format!(
+         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
+@@ -16,10 +16,14 @@ fn docx(body: &str) -> Vec<u8> {
+     zw.finish().unwrap().into_inner()
  }
  
- pub fn document_xml(bytes: &[u8]) -> String {
+-fn document_xml(bytes: &[u8]) -> String {
++pub fn document_xml(bytes: &[u8]) -> String {
 +    part_xml(bytes, "word/document.xml")
 +}
 +
@@ -85,10 +96,10 @@ index 591b0e2..838dfe0 100644
  }
  
 diff --git a/crates/wordmodel/src/settings.rs b/crates/wordmodel/src/settings.rs
-index 6a2ba92..b2f7418 100644
+index e09a3122..65ae5a89 100644
 --- a/crates/wordmodel/src/settings.rs
 +++ b/crates/wordmodel/src/settings.rs
-@@ -146,6 +146,11 @@ pub struct Settings {
+@@ -152,6 +152,11 @@ pub struct Settings {
      /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
      /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
      pub allow_space_of_same_style_in_table: bool,
@@ -100,15 +111,15 @@ index 6a2ba92..b2f7418 100644
      /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
      pub grid_h: f32,
      pub grid_v: f32,
-@@ -337,6 +342,7 @@ impl Default for Settings {
-             sum_paragraph_spacing: false,
+@@ -344,6 +349,7 @@ impl Default for Settings {
              do_not_expand_shift_return: false,
+             adjust_line_height_in_table: false,
              allow_space_of_same_style_in_table: false,
 +            line_height_from_run_font: false,
              grid_h: DEFAULT_GRID,
              grid_v: DEFAULT_GRID,
              math: None,
-@@ -354,6 +360,10 @@ impl Default for Settings {
+@@ -361,6 +367,10 @@ impl Default for Settings {
  }
  
  impl Settings {

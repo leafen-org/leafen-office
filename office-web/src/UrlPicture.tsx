@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import { CloseIcon } from "@leafen/shared-web/icons";
 import { API_ROOT, fetchSignedIn } from "@leafen/shared-web/signedInRequests";
-import { base64Of } from "./base64";
+import { pictureBase64 } from "./base64";
 import { t } from "./i18n";
 import type { Picture } from "./menus/types";
 import "./picture-windows.css";
@@ -40,7 +40,7 @@ export function UrlPicture({ onPicked, onClose }: { onPicked: (picture: Picture)
         .then(async (answer) => {
           if (!answer.ok) throw new Error(String(answer.status));
           const blob = await answer.blob();
-          const picture = { name: nameOf(wanted), mime: blob.type, base64: await base64Of(blob) };
+          const picture = { name: nameOf(wanted), mime: blob.type, base64: await pictureBase64(blob) };
           if (asked.signal.aborted) return;
           shown = URL.createObjectURL(blob);
           setRead({ shown, picture });

@@ -57,13 +57,13 @@ export async function deflated(bytes) {
 /** A face's program and text map, compressed; null for a face that sets no glyph. */
 export async function subsetOf(face) {
   return face.glyphs.size ? {
-    program: await deflated(subsetProgram(face.font, face.glyphs.keys())),
+    program: await deflated(face.font.program?.(face.glyphs.keys()) ?? subsetProgram(face.font, face.glyphs.keys())),
     text: await deflated(new TextEncoder().encode(toUnicode(face.font, face.glyphs))),
   } : null;
 }
 
 /** An embedded face's objects from `number` on: Type0 font, descendant font, descriptor, program and text map. */
-export function embeddedObjects({ font, glyphs, isBold }, streams, number) {
+export function embeddedObjects({ font, glyphs, isBold, leans }, streams, number) {
   const cids = [...glyphs.keys()].map((glyph) => [font.cid(glyph), font.advance(glyph)]).sort((a, b) => a[0] - b[0]);
   let widths = "";
   for (let at = 0; at < cids.length;) {
@@ -81,7 +81,7 @@ export function embeddedObjects({ font, glyphs, isBold }, streams, number) {
   return [
     [number, `<< /Type /Font /Subtype /Type0 /BaseFont /${base} /Encoding /Identity-H /DescendantFonts [${number + 1} 0 R] /ToUnicode ${number + 4} 0 R >>`],
     [number + 1, `<< /Type /Font /Subtype /CIDFontType0 /BaseFont /${base} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${number + 2} 0 R /DW 1000 /W [${widths.trimEnd()}] >>`],
-    [number + 2, `<< /Type /FontDescriptor /FontName /${base} /Flags 4 /FontBBox [${font.box.join(" ")}] /ItalicAngle 0 /Ascent ${font.ascent} /Descent ${font.descent} /CapHeight ${font.capHeight} /StemV ${isBold ? "140 /FontWeight 700" : 80} /FontFile3 ${number + 3} 0 R >>`],
+    [number + 2, `<< /Type /FontDescriptor /FontName /${base} /Flags 4 /FontBBox [${font.box.join(" ")}] /ItalicAngle ${leans ? -12 : 0} /Ascent ${font.ascent} /Descent ${font.descent} /CapHeight ${font.capHeight} /StemV ${isBold ? "140 /FontWeight 700" : 80} /FontFile3 ${number + 3} 0 R >>`],
     [number + 3, `<< /Subtype /CIDFontType0C /Filter /FlateDecode /Length ${streams.program.length} >>\nstream\n${byteText(streams.program)}\nendstream`],
     [number + 4, `<< /Filter /FlateDecode /Length ${streams.text.length} >>\nstream\n${byteText(streams.text)}\nendstream`],
   ];

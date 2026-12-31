@@ -69,7 +69,8 @@ const save: Do = async (doing) => {
   const failed = (error: unknown) => doing.tell?.(t("home.failed", { message: saidOf(error) }));
   try {
     const before = await documentStyles();
-    await keepDocumentStyles({ styles });
+    // The pages of a new document are kept with them (pageSetup.ts).
+    await keepDocumentStyles({ ...(before as object | null), styles });
     doing.tell?.(t("style.defaultSaved"), () => void keepDocumentStyles(before).catch(failed));
   } catch (error) {
     failed(error);

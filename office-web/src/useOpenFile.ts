@@ -5,23 +5,26 @@
 // Office Editor does: the changes go in a copy beside the file (and the editor goes on with the copy), over the file,
 // whose version before stays in its history, or aren't saved. The page around it is Editor.tsx's.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Session } from "@leafen/shared-web/authWire.generated";
 import { hasLine } from "@leafen/shared-web/filesComing";
 import { newId } from "@leafen/shared-web/offlineMade";
 import { heldHere } from "./heldHere";
-import { holdFile, type Held } from "./hold";
+import { goOnWith } from "./goOnWith";
+import { holdFile, takenForHere, type Held } from "./hold";
 import { besideThis, letGoIdle, watchHolder, type Holder } from "./presence";
-import { engineCanDraw, openInEngine, type EngineControl, type Kept, type Kind, type LostCell, type Saved } from "./engine";
+import { engineBegun, engineCanDraw, openInEngine, type EngineControl, type Kept, type Kind, type LostCell, type Saved } from "./engine";
 import { t, type MessageKey } from "./i18n";
 import { sawFile } from "./api";
 import { useKeptSince } from "./keptIn";
 import { followSeen } from "./seen";
 import { lightAgain, useReadAgain } from "./readingFollows";
-import { askForAccess, driveFacts, host, LockedElsewhere, NewerVersion, NotOpened, onlySeen, onPhone, openedCopy, whyNotEdited, type DriveFacts } from "./wopi";
+import { askForAccess, driveFacts, LockedElsewhere, NewerVersion, NotOpened, onlySeen, onPhone, whyNotEdited, type DriveFacts } from "./wopi";
 import { download, renamedAfter } from "./download";
-import { openedBy, takeOnceOpen, type Asked, type Opened } from "./sealed";
+import { openedBy, takeOnceOpen, useAsked, type Opened } from "./sealed";
 import type { Keeping } from "./EditorDialogs";
 import { copyName } from "./copyName";
+import { closesUnasked } from "./askedFirst";
 import { useKeptKeys } from "./useKeptKeys";
 import { answered } from "./menus/editorKeys";
 import { useStanding } from "./useStanding";
@@ -32,9 +35,10 @@ import { leftBy } from "./leftBy";
 import { savesAsked } from "./savesAsked";
 import { screenIsGone } from "./screenGone";
 import { useSaveState } from "./saveFailure";
-import { unwritten } from "./composing";
+import { drawn, unwritten } from "./composing";
 import { forEngine } from "./engineAddress";
 import { keepEntered } from "./enteredCells";
+import { keepTyped } from "./typedIn";
 import { keepPages, pagesIfWanted } from "./pages";
 import { makeComparison } from "./compare";
 import { keepChecklists } from "./menus/checklist";
@@ -47,11 +51,13 @@ import { reachFile } from "./offline";
 import { localeSaved, takeContentLocale } from "./sheetFileLocale";
 import { usePrinting } from "./printing";
 import { showWhole, watchWhole } from "./engineWhole";
+import { formattedInPart } from "./leftLooked";
 import { sayLeft } from "./leftTold";
 import { apartAsItIs, keepApart, LEFT, onceAgain, openAgain, openApart, openedAgain, savesFirst } from "./reopen";
 import { signInAgain } from "./SignedOut";
 import { askForSignatures } from "./signing";
-import type { Started } from "./SlideshowButton";
+import type { Started } from "./showKeys";
+import { showFromFirst } from "./showRun";
 import type { Reading } from "./VersionHistory";
 import { Said, saidOf } from "./refusals";
 import { useComing } from "./coming";
@@ -66,26 +72,27 @@ export type Phase =
   | { kind: "reading" }
   | { kind: "message"; key: MessageKey; values?: Record<string, string> };
 
+/** Once the file edited here before is let go of, waited for a while at most: loaded anew sooner, its page found it held by who had it open. */
+let letGoOf: Promise<unknown> = Promise.resolve();
+const letGoMost = 3_000;
+
 /** The file `opened`, as it is read or edited on its page: what the page shows of it, and does with it. */
 export function useOpenFile({ opened, session, language }: { opened: string; session: Session; language: string }) {
   // The file being edited: the one opened, or the copy a save went into.
   const [fileId, setFileId] = useState(opened);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
+  const [canvas, stage] = [useRef<HTMLCanvasElement>(null), useRef<HTMLDivElement>(null)];
   // The engine's own title bar (its home, save, name, undo) is cut away, the
   // page's head standing for it; shown whole while a slideshow plays, its File
   // screen shows or one of its own windows is up (engineWhole.ts).
   const [cropped, setCropped] = useState(true);
   // The engine once the file may be changed in it, which the menu bar and the toolbar run.
   const [control, stand] = useStanding<EngineControl>();
-  const ran = useRef<() => void>(() => undefined);
-  const printing = usePrinting();
+  const ran = useRef<() => void>(() => undefined), printing = usePrinting();
   const present = useRef<(from?: Started, inWindow?: boolean) => void>(() => undefined);
   const askToSign = useRef<(() => Promise<void>) | null>(null);
   const [reading, sheets] = [useRef<HTMLElement>(null), useRef<HTMLElement>(null)];
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<Kind | null>(null);
+  const [name, setName] = useState(""), [kind, setKind] = useState<Kind | null>(null);
   const { state, failing, told } = useSaveState();
   // What is saved is on this device, the drive not reached (offline.ts).
   const [away, setAway] = useState(false);
@@ -112,7 +119,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
   const restore = useRef<((version: string) => Promise<void>) | null>(null);
   const { latest, leaving, held, toLeave, settle, letGo, end } = useHolding(stage);
   // One a password keeps shut (sealed.tsx): the box asking for it, and what the file holds, open.
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const [asked, setAsked, shut, unlocked] = useAsked();
   const open = useRef<Opened | null>(null);
   // A save that would lose something, waiting for the person's answer.
   const [asking, setAsking] = useState<{ lost: LostCell[]; answer: (how: Keeping) => void } | null>(null);
@@ -125,14 +132,17 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
   const [looked, setLooked] = useState<Looked>(null);
   const untouchable = phase.kind === "editing" && opening !== null;
   const { holding, lightShown } = shownFirst(looked, phase.kind, untouchable, opening);
-  const keys = useKeptKeys(stage, holding && !asked, coming.held, session.user.id, opened, kind ? answered[kind] : undefined);
+  const keys = useKeptKeys(stage, holding && !asked, coming.held, session.user.id, opened, kind ? answered[kind] : undefined, shut);
   // The screen's language as a file opens: a language read later (the account's, as the tab comes back) redraws the
   // screen's own words at once, a workbook's engine takes it as it runs (engine.ts), the others at the file's next
   // opening — it isn't closed and opened again, which would lose its undo and what is on its way to be saved.
-  const languageAtOpen = useRef(language);
-  languageAtOpen.current = language;
+  // Nor for the person's name, which they may change with it open.
+  const atOpen = useRef({ language, author: session.user.name });
+  atOpen.current = { language, author: session.user.name };
   useEffect(() => {
-    const language = languageAtOpen.current;
+    // Someone else signed in, or the same person once more, with a file open here before: its engine is this page's one.
+    if (engineBegun()) return void letGoOf.then(() => window.location.reload());
+    const { language, author } = atOpen.current;
     let live = true;
     let release: () => unknown = () => undefined;
     let stopWatch: () => void = () => undefined;
@@ -168,13 +178,13 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         firstLook(base, kind, bytes, named, language, () => reading.current, () => sheets.current, editor, () => keys.current)),
       { user: mayEdit ? session.user.id : "", fileId: opened, kind: () => (live ? of(known.name ?? "") : null), name: known.name ?? "" });
       const { opened: editing, file, here } = await openIt();
-      const again = live ? openedAgain(opened) : null;
+      const again = live ? openedAgain(opened, session.user.id) : null;
       if (again?.copy != null) setApart(again.copy);
       // The file's bytes come while its information is asked (what the drive keeps of it was read as the opening began, known): it is read whether it is edited here or only seen.
       const content = file.content();
       void content.catch(() => undefined);
       const opening = content.then(({ bytes }) => openedBy(base, engineOf(known.mimeType, known.name ?? "") ?? "", bytes, (now) => live && setAsked(now)))
-        .then((file) => (open.current = file));
+        .then((file) => (open.current = live ? unlocked(file) : file));
       void opening.catch(() => undefined);
       // One some of which can't be read is never edited: a save would be without it (brokenHere.ts). A large one is looked
       // through while the engine opens it.
@@ -216,7 +226,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       }
       if (!locked) {
         letEdit();
-        takeHere.current = file.letGo;
+        takeHere.current = takenForHere(opened, file, lock);
         setHolder(here ? besideThis : editing.editing);
         stopWatch = watchHolder(opened, (now) => (setFree(!now), now && setHolder(now)), here);
         return read("editor.lockedElsewhere");
@@ -225,6 +235,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       const held: Held = holdFile(opened, editing, file, lock, {
         lost: () => changedUnder("taken"),
         seen: () => latest.current?.version ?? "",
+        unsaved: () => saves.now() !== "saved",
         newer: () => changedUnder("newer"),
         signedOut: signInAgain(() => saves, (now) => live && setOut(now)),
       });
@@ -232,7 +243,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       let fileNow = opened;
       const reach = reachFile({
         user: session.user.id, fileId: () => fileNow, held, lock, here, away: (now) => live && setAway(now),
-        again: () => (saves.changed(), void saves.settle()),
+        again: () => (saves.changed(), saves.soon()),
         changed: () => void reopen("newer").catch(() => undefined),
         became: (id, version) => {
           fileNow = id;
@@ -265,9 +276,11 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       let typingCell = false, composing = false, bookChanged = false, underDraft = false;
       let keptHere = false; // What was changed is on this device alone, the engine's workbook clean since (saves.ts).
       const mayByItself = () => !printing.trying() && (underDraft ? !typingCell || bookChanged || keptHere : !typingCell && !(composing && engineKind === "xlsx"));
-      const entered = engineKind === "xlsx" && !contents.shut ? keepEntered(session.user.id, () => fileNow, latest, printing.trying) : undefined;
-      const saves = keepSaves((byItself) => askEngine(byItself), (now, why) => live && told(now, why), mayByItself, entered, latest.current.changed && !here,
-        () => mayByItself() && !typingCell, (sure) => keepsNow(sure),
+      const entered = engineKind === "xlsx" && !contents.shut ? keepEntered(session.user.id, () => fileNow, latest, printing.trying, reach.names) : undefined;
+      const typed = contents.shut ? undefined : keepTyped(engineKind, session.user.id, () => fileNow, () => !bookChanged);
+      const saves = keepSaves((byItself) => askEngine(byItself), (now, why) => (typed?.back(now === "unsaved"), live && told(now, why)), mayByItself, entered ?? typed, latest.current.changed && !here,
+        // What this device has only in a save isn't kept so while its person may be closing the tab: an engine at a large one hears nothing of that.
+        () => mayByItself() && !typingCell && !(entered?.isInSaveAlone() && closesUnasked(bytes.length)), (sure) => keepsNow(sure),
         () => unwritten(engineKind, canvas.current) || Boolean(entered?.isWritten()), async () => (await entered?.now(), await entered?.leaves()) ?? (typingCell ? false : null));
       saves.weighs(bytes.length);
       // Whether the engine's file has changed since it was saved, whatever it has said.
@@ -280,37 +293,18 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       });
       stopSaves = () => {
         saves.stop();
-        entered?.stop();
-        void pictures?.stop();
+        (entered?.stop(), typed?.stop(), void pictures?.stop());
         unwatch();
-      };
-      // Goes on with a copy saved beside the file: its lock taken, the file's let go; false where it can't be.
-      const goOnWith = async (copy: Awaited<ReturnType<typeof file.saveCopy>>) => {
-        const reached = openedCopy(copy, editing);
-        const next = host(reached);
-        if (!(await next.lock(lock).catch(() => false))) return false;
-        void held.file().unlock(lock);
-        held.switchTo(next, reached);
-        current = copy.Name;
-        const id = /\/files\/([^/?]+)/u.exec(copy.Url)?.[1] ?? "";
-        fileNow = id;
-        if (copy.HostEditUrl) window.history.replaceState(window.history.state, "", `${copy.HostEditUrl}${window.location.search}`);
-        if (live) {
-          setFileId(id);
-          setName(copy.Name);
-          document.title = `${copy.Name} — ${t("app.name")}`;
-          setBanner("keep.savedAsCopy");
-        }
-        return true;
       };
       // The file changed under the editor — another version put in the drive
       // outside it, or someone else editing it now: it is opened again as it
       // is, what was changed here and isn't in it kept apart.
+      const copied = () => Promise.all([reach.copied(), entered?.letGo(), typed?.stop(true)]);
       const reopen = onceAgain(async (why) => {
         const locale = await localeSaved(engineKind);
         const copy = await apartAsItIs(saves.takeAll, async (handed) =>
           keepApart(held.file(), (await keep(handed)).bytes, current, known.mimeType, session.user.id, locale, reach.copyId(latest.current), heldHere.now));
-        if (copy) await Promise.all([reach.copied(), entered?.letGo()]);
+        if (copy) await copied();
         await letGo();
         if (copy === LEFT) return sayLeft(session.user.id, "left", current), openAgain(fileNow, why);
         if (copy && reach.apart()) return openApart(homeOf(known.mimeType) ?? "document", copy);
@@ -325,20 +319,27 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
       };
       // The ID of the copy asked for next, the same till it is heard of (wopi.ts saveCopy).
       let copyAs = newId();
-      const goesOut = savesAsked<{ locale: ReturnType<typeof localeSaved>; name: string }>({
+      const { goesOut, asks } = savesAsked<{ locale: ReturnType<typeof localeSaved>; name: string }>({
         keep: (handed) => keep(handed),
         // The screen gone, it is asked of no one: a copy has it all, and the file is as it was.
         ask: (lost) => new Promise<Keeping>((answer) => (setAsking({ lost, answer }), void screenIsGone.then(() => answer("copy")))).finally(() => live && setAsking(null)),
-        here: async (kept, byItself, { locale, name }) => reach.keep(kept, { from: latest.current, byItself, locale: await locale, name }),
+        here: async (kept, byItself, { locale, name }, asks) => reach.keep(kept, { from: latest.current, byItself, locale: await locale, name, asks }),
         copy: async (kept, { locale }) => {
           const said = await locale;
           // The copy has the changes; the file, still the one edited here, is left as it was.
           const copy = await held.under((at) => at.saveCopy(kept, copyName(current), said, copyAs));
           copyAs = newId();
-          const gone = await goOnWith(copy);
-          if (gone) latest.current = null;
-          else setBanner("keep.copyNotOpened");
-          return gone;
+          const left = fileNow, gone = await goOnWith(copy, editing, lock, held);
+          if (gone) {
+            // Known by the version the copy is: what someone else puts there from now on is seen, and never saved over.
+            latest.current = { version: copy.version, bytes: kept, locale: said };
+            [current, fileNow] = [copy.Name, gone];
+            if (live) (setFileId(gone), setName(copy.Name), (document.title = `${copy.Name} — ${t("app.name")}`));
+          }
+          // Kept on this device to go in the file, it would as the file is next opened.
+          await reach.copied(left);
+          if (live) setBanner(gone ? "keep.savedAsCopy" : "keep.copyNotOpened");
+          return gone !== null;
         },
         over: async (kept, byItself, { locale, name }) => void (latest.current = await reach.save(kept, { from: latest.current, byItself, locale: await locale, name })),
         failed: async (kept, error) => {
@@ -347,7 +348,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
           await reopen(error instanceof NewerVersion ? "newer" : "taken");
         },
         saved: () => (pictures?.saved(), void handFonts()),
-      });
+      }, { left: latest.current.asks, mayLose: engineKind === "xlsx" && formattedInPart(bytes) });
       const save = (saved: Saved) => {
         if (!saved.bytes) return;
         const handed = String(saved.name ?? "");
@@ -365,15 +366,19 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         void saves.handed((byItself, here) => ((keptHere = here), goesOut(bytes, said, byItself, here)), bytes);
         // What is being typed in a cell isn't in it.
         if (typingCell) saves.changed();
+        // Nor what was put in while the engine wrote it out, as the next of several photos: it had said that its file is
+        // changed, and says so once. One that has all of it is told of as such by the next drawing.
+        else void drawn().then(async () => bookChanged && (await askChanged()) && live && !printing.trying() && saves.changed()).catch(() => undefined);
       };
       // The engines read the screen's language — as it is now: the account's may have come meanwhile — and theme from the page's address as they start.
       await appearanceRead();
+      if (!live) return;
       const theme = document.documentElement.dataset.theme ?? "light";
       const plain = forEngine(document.documentElement.lang || language, theme);
       try {
         void readTheme(engineKind, bytes);
         const engine = await hasLine(openInEngine(base, engineKind, canvas.current, engineName, bytes,
-          { locale: language, theme, author: info.UserFriendlyName || session.user.name },
+          { locale: language, theme, author: info.UserFriendlyName || author, account: session.user.id },
           {
             save,
             dirty: (dirty) => ((bookChanged = dirty), dirty && !printing.trying() && saves.changed()),
@@ -384,7 +389,8 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
             },
             another: () => setBanner("editor.newElsewhere"),
             notOwn: () => live && setBanner("editor.openElsewhere"),
-            opened: () => live && look.takeOver(() => live, setOpening),
+            // Drawn at once as what was drawn first goes: between the two a press was on neither, and what was typed after it had no place.
+            opened: (control) => live && look.takeOver(control, () => live, (now) => flushSync(() => setOpening(now))),
             engine: (come, there) => live && coming.engine(come, there),
             fonts: (come, there) => live && coming.fonts(come, there),
             fontsMissing: () => live && setBanner("editor.fontsMissing"),
@@ -396,10 +402,11 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         keep = contents.keeping(engine.keep);
         ({ underDraft } = engine);
         const inDrive = () => latest.current?.bytes;
-        if (!contents.shut) keepsNow = leftBy(engine.now, (kept, beside) => reach.keepAtOnce(kept, { from: latest.current, beside }), inDrive, saves.changed, printing.trying, entered);
+        if (!contents.shut) keepsNow = leftBy(engine.now, (kept, beside) =>
+          reach.keepAtOnce(kept, { from: latest.current, beside: beside ?? typed?.beside(), asks: asks(kept) }), inDrive, saves.changed, printing.trying, entered);
         askEngine = async (byItself = false) => {
-          await printing.takeBack();
-          return engine.save(byItself);
+          await Promise.all([printing.takeBack(), entered?.seen(bytes.length)]);
+          return typed ? typed.asked(() => engine.save(byItself)) : engine.save(byItself);
         };
         printing.of({
           pdf: engine.pdf,
@@ -421,7 +428,7 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         stopShown = () => (whole(), letCards());
         present.current = (from = "shown", inWindow = false) => {
           setCropped(false);
-          showWhole(inWindow ? null : stage.current, () => (canvas.current?.focus({ preventScroll: true }), engine.control.execute(from === "start" ? "show.fromStart" : "show.fromCurrent").catch(() => undefined)));
+          showWhole(stage.current, () => (canvas.current?.focus({ preventScroll: true }), (from === "start" ? showFromFirst(engine.control) : engine.control.execute("show.fromCurrent")).catch(() => undefined)), inWindow);
         };
         askToSign.current = () => askForSignatures(fileNow, saves.finish, engine.pdf);
         // None of one a password keeps shut, nor its pages: those without it would see them.
@@ -434,8 +441,8 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         const stopBefore = stopSaves, stopLists = engineKind === "docx" ? keepChecklists(engine.control, () => stage.current) : undefined;
         stopSaves = () => (stopBefore(), stopLists?.());
         saveAgain.current = () => void saves.settle();
-        leaving.current = leavingBy(saves, letGo, () => fileNow, async (handed) => ({ bytes: (await keep(handed)).bytes, name: current }));
-        if (latest.current?.changed && !here) saves.changed(); // What a page of it left here, not in the drive yet (leftSaves.ts).
+        leaving.current = leavingBy(saves, letGo, () => fileNow, async (handed) => ({ bytes: (await keep(handed)).bytes, name: current, id: reach.copyId(latest.current), copied }));
+        if (latest.current?.changed && (!here || latest.current.asks)) saves.changed(); // What a page of it left here, not in the drive yet (leftSaves.ts).
         // A version restored is the file's newest again under the lock — what is unsaved saved first, as its own
         // version, or nothing is restored — and the editor opens the file again.
         restore.current = async (version: string) => {
@@ -461,8 +468,10 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
           },
         });
         // The menus stand once what was pressed and typed till now is in its place, and before the keys are let go of.
-        if (live) await look.handOver(engine.control, canvas.current, async () => void (live && (await stand(engine.control, () => entered?.watch(engine.control)))));
-        if (live) (setOpening(null), coming.editable());
+        if (live) (await typed?.again(engine.control), await (typed ?? entered)?.watch(engine.control));
+        if (live) await look.handOver(engine.control, canvas.current, async () => void (live && (await stand(engine.control))), typed ?? entered);
+        // With the keys, the presses: one on the cover, still there a moment later, took them from the engine and gave them to nothing.
+        if (live) flushSync(() => (setOpening(null), coming.editable()));
         if (!known.hasThumbnail) pictures.saved();
         wantedPages.current();
         // A comparison the person asked for, opened for the first time, has the differences it was made for marked (compare.ts).
@@ -495,10 +504,10 @@ export function useOpenFile({ opened, session, language }: { opened: string; ses
         stopSaves();
         stopReach();
         letEdit();
-        return release();
+        return (letGoOf = Promise.race([release(), new Promise((done) => window.setTimeout(done, letGoMost))]));
       });
     };
-  }, [opened, openings, session.user.id, session.user.name, printing, told, end]);
+  }, [opened, openings, session.user.id, printing, told, end]);
   const named = useCallback((next: string) => (setName(next), void (document.title = `${next} — ${t("app.name")}`)), []);
   const signNow = useCallback(() => askToSign.current?.() ?? Promise.resolve(), []);
   const shared = useCallback(() => wantedPages.current(), []);

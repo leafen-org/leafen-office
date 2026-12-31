@@ -7,13 +7,15 @@
 // nothing is chosen, on cells or a picture, the second and third of a double and a triple press, one with a key held or
 // another button, and a finger's.
 //
-// What is chosen is known ahead, looked at once the person or the page did something that may have changed it, so that a
-// press waits for the engine's answer only where something is.
+// No other press waits for an answer: what is chosen, and where on the page it stands, is known ahead, looked at once the
+// person or the page did something that may have changed either. A press anywhere else, or made before that is known, goes to
+// the engine as it comes, and so does all else that hears of presses. Kept till the engine had said what each was on, they
+// came late, and on a slow computer after what came next: a letter took the place of what was chosen before.
 import { keepsCopied } from "./copied-before.js";
 import { takenByEngine } from "./late-keys.js";
 import { moveWords, order, texts } from "./moved-words.js";
 import { oneStep } from "./one-step.js";
-import { drawn, keysAfter, presses } from "./presses.js";
+import { drawn, keysAfter, modifiers, presses, taken } from "./presses.js";
 
 /** How far the mouse goes, in the page's points, before a press is a drag. */
 const still = 5;
@@ -26,22 +28,33 @@ const asks = /^document\.|\.(?:commands|get|info|inspect|list|read|state|stats)$
 
 /** The engine that has the page. */
 let engine = null;
-/** The words that are chosen, as last looked, null where none are; and whether that may have changed since. */
-let last = null, stale = false, timer = 0;
-/** The press that is on what is chosen, or may be: what came of it, till the engine has it or the words are dragged. */
+/** The words that are chosen and where they stand, as last looked: null where none are, or what was done since may have changed that. How often the person did what may have changed it. */
+let last = null, times = 0, timer = 0;
+/** The press that is where what is chosen stands: what came of it, till the engine has it or the words are dragged. */
 let press = null;
 
 async function look() {
-  const { own, text } = engine, looked = engine;
-  stale = false;
-  const words = await text.chosen(own).catch(() => null);
-  if (looked === engine) last = words;
+  const { control, own, text } = engine, now = times;
+  // Keys and pastes that wait are the engine's first.
+  await control.pastes?.settled();
+  if (now !== times) return;
+  const words = await text.chosen(own).catch(() => null), on = words && (await text.standsAt(own, words).catch(() => null));
+  if (now === times) last = on && { words, on };
 }
-function mayChange() {
+/**
+ * Looks again, soon. What is being looked at meanwhile counts all the same: a document's page asks its engine something
+ * again and again, and on a slow computer no look was over before the next question.
+ */
+function looksAgain() {
   if (!engine) return;
-  stale = true;
   clearTimeout(timer);
-  timer = setTimeout(() => stale && engine && void look(), looksIn);
+  timer = setTimeout(() => engine && void look(), looksIn);
+}
+/** The person did something: what was known is no more. */
+function mayChange() {
+  last = null;
+  times += 1;
+  looksAgain();
 }
 
 const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
@@ -61,11 +74,24 @@ async function isOn(words, at) {
   return Boolean(next) && next.place.in === start.in && (from ? order(next.place, end) < 0 : order(start, next.place) < 0);
 }
 
-/** Gives the engine what came of the press so far, as it came, and leaves it the rest: what the person typed since comes after it. */
+/** An event as it was made, but now, and `at` the place of another. */
+function madeNow(event, { clientX, clientY, screenX, screenY }) {
+  const init = {};
+  for (const name in event) init[name] = event[name];
+  return new event.constructor(event.type, { ...init, clientX, clientY, screenX, screenY });
+}
+/**
+ * Gives the engine what came of the press so far, in its order, and leaves it the rest: what the person typed since comes
+ * once it has it. It is as of now, not as of when it was made: one held for long and not moved, or by a hand that shook, is
+ * a press at one place as any is, and not the beginning of a drag, which would leave what was chosen, or a letter it came
+ * over, for the next letter to take the place of.
+ */
 function letGo() {
-  const { canvas, came } = press;
-  ended();
-  engine.control.pastes.press(canvas, came);
+  const { canvas, came, at } = press, far = distance(at, came[0]) > still;
+  ended(() => {
+    engine.control.pastes.press(canvas, came.filter(({ type }) => far || type !== "mousemove").map((event) => madeNow(event, far ? event : came[0])));
+    return taken();
+  });
   mayChange();
 }
 
@@ -127,24 +153,24 @@ function followAgain(one) {
   void follow();
 }
 
-/** The press is done with. */
-function ended() {
+/** The press is done with, and the keys go on once what is still done of it (`does`) is. */
+function ended(does = () => undefined) {
   const { canvas, cursor, caret, done } = press;
   press = null;
   caret?.remove();
   if (cursor !== undefined) canvas.style.cursor = cursor;
-  done();
+  void Promise.resolve(does()).then(done, done);
 }
 
 /** Let go of, the words go where the caret stands. */
 async function drop() {
-  const one = press, { own, text, steps, copied } = engine;
+  const one = press, { control, own, text, copied } = engine;
   await follow();
   const { to, words } = one, stays = await text.stays?.(own);
   await text.back?.(own, words);
   // What is chosen is what was, whatever came meanwhile.
   const now = to && (await text.chosen(own));
-  if (now && same(now.start, words.start) && same(now.end, words.end) && now.text === words.text) await steps.does(() => copied.without(() => moveWords(own, text, words, to)), words);
+  if (now && same(now.start, words.start) && same(now.end, words.end) && now.text === words.text) await control.steps.does(() => copied.without(() => moveWords(own, text, words, to)), words);
   await stays?.();
 }
 /** Not let go of, they stay, and are chosen as they were. */
@@ -156,17 +182,22 @@ async function stay({ words }) {
   await stays();
 }
 
-/** Whether what is pressed is what is chosen: then the press waits for what comes of it. */
+/**
+ * Moved, whether what is pressed is what is chosen: then it is dragged, else the engine has the press. It is asked of no
+ * press that isn't moved: the engine tells by having the caret put there and what was chosen chosen again, which came after
+ * the press as that was let go of meanwhile, and the next letter took the place of the words.
+ */
 async function asked(one) {
   const { own, text, copied } = engine;
   const words = await text.chosen(own), on = Boolean(words) && (await copied.may()) && (await isOn(words, placeOf(one.came[0])));
   if (press !== one) return;
   if (!on) return letGo();
   one.words = words;
-  if (distance(one.at, one.came[0]) <= still) return;
   drags();
   if (one.came.some(({ type }) => type === "pointerup")) dropped();
 }
+/** Asks so, once, of a press that is moved. */
+const moved = (one) => void (one.asked ??= asked(one).catch(() => press === one && letGo()));
 /** Let go of: what comes now waits till the words are where they go. */
 function dropped() {
   press.dropped = true;
@@ -182,15 +213,14 @@ function hear() {
     if (press?.dropped) return;
     if (press) letGoOrStay();
     const { target, button, pointerType, shiftKey, ctrlKey, metaKey } = event, { pastes } = engine.control;
-    if (button || pointerType === "touch" || shiftKey || ctrlKey || metaKey || presses() !== 1) return;
-    if (!(target instanceof HTMLCanvasElement) || !takenByEngine(target) || !pastes || pastes.holds(event) || (!last && !stale)) return;
+    if (!last || button || pointerType === "touch" || shiftKey || ctrlKey || metaKey || presses() !== 1) return;
+    if (!(target instanceof HTMLCanvasElement) || !takenByEngine(target) || !pastes || pastes.holds(event) || !last.on(target, event)) return;
     // Over a picture, a handle or a table's line the engine shows another hand than over words; in a slide's table over those as well.
-    if (!["", "default", "text", ...(last?.start.cell ? ["move"] : [])].includes(target.style.cursor)) return;
+    if (!["", "default", "text", ...(last.words.start.cell ? ["move"] : [])].includes(target.style.cursor)) return;
     stops(event);
     press = { canvas: target, came: [event], at: event };
     const one = press;
     keysAfter(engine.control, new Promise((done) => { one.done = done; }));
-    void asked(one).catch(() => press === one && letGo());
   });
   on(["mousedown"], (event) => {
     if (!press) return;
@@ -208,22 +238,21 @@ function hear() {
     if (event.type === "mousemove") return void (press.came = [...press.came.filter(({ type }) => type !== "mousemove"), event]);
     press.at = event;
     if (press.drags) void follow();
-    else if (press.words && distance(event, press.came[0]) > still) drags();
+    else if (distance(event, press.came[0]) > still) moved(press);
   });
   on(["pointerup"], (event) => {
     if (!press || press.dropped) return;
     stops(event);
     press.at = event;
-    const far = distance(event, press.came[0]) > still;
-    if (far && press.words && !press.drags) drags();
     if (press.drags) return dropped();
     press.came.push(event);
-    // Dragged, it waits for what the engine says it is on; not moved, it is the engine's whatever that is, and at once: later, the next one came too soon after it.
-    if (!far) letGo();
+    // Moved, it waits for what the engine says it is on; not moved, it is the engine's whatever that is, and at once: later, the next one came too soon after it.
+    if (press.asked || distance(event, press.came[0]) > still) moved(press);
+    else letGo();
   });
   on(["mouseup", "click"], (event) => press && (stops(event), !press.drags && press.came.push(event)));
   on(["pointercancel"], () => press && letGoOrStay());
-  on(["wheel"], () => press && setTimeout(followAgain, looksIn, press));
+  on(["wheel"], () => (press ? setTimeout(followAgain, looksIn, press) : mayChange()));
   on(["keydown"], (event) => {
     if (event.key !== "Escape" || !press?.drags) return;
     stops(event);
@@ -231,7 +260,8 @@ function hear() {
     letGoOrStay();
   });
   window.addEventListener("blur", () => press && letGoOrStay());
-  for (const kind of ["pointerup", "keyup"]) window.addEventListener(kind, mayChange, true);
+  // A key held for what is done with others does nothing by itself: held as the words are dragged, they are known still.
+  for (const kind of ["pointerup", "keydown", "keyup", "resize"]) window.addEventListener(kind, ({ key }) => press || modifiers.has(key) || mayChange(), true);
 }
 /** What is chosen stays so where it was being dragged; the engine has the press where it wasn't yet. */
 function letGoOrStay() {
@@ -247,15 +277,23 @@ if (globalThis.window) hear();
 export function dragsWords(control, ext) {
   engine = null;
   last = null;
-  stale = false;
+  times += 1;
   const text = texts[ext];
   if (!text) return;
   const own = Object.assign(Object.create(control), { ask: control.execute.bind(control) });
-  const copied = keepsCopied(control, ext, own), steps = oneStep(control, ext), { execute } = control;
-  control.steps = steps;
-  engine = { control, own, text, copied, steps };
+  const copied = keepsCopied(control, ext, own);
+  // What a person types in a presentation is told of here too, by one that takes this one's place (typed-together.js).
+  control.steps = oneStep(control, ext);
+  const { execute } = control;
+  engine = { control, own, text, copied };
   control.execute = (command, ...rest) => {
-    if (!asks.test(command)) mayChange();
-    return execute.call(control, command, ...rest);
+    if (asks.test(command)) return execute.call(control, command, ...rest);
+    // The page's own, as it is asked for, and once it is done: an undo of several steps takes longer than what is chosen is
+    // looked at after. What is known stays till then: the page keeps the file, or reads its comments, by itself every now and
+    // then. Words not chosen any more are asked about anew as they are dragged.
+    looksAgain();
+    const done = execute.call(control, command, ...rest);
+    void Promise.resolve(done).then(looksAgain, looksAgain);
+    return done;
   };
 }

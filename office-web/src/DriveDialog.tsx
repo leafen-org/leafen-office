@@ -9,9 +9,11 @@
 // shows, the frame is unseen — the drive's screens, starting in it, are opaque
 // before they know they are framed, and covered the whole editor — and the page
 // is dimmed at once instead, with a spinner where the dialog takes more than a
-// moment; Escape or a press on it closes it meanwhile.
+// moment, or the word that the drive can't be reached, till it can; Escape or a press on it closes it meanwhile.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
+import { ownPageDrawn } from "@leafen/shared-web/ownFrameCame";
+import { DriveAway } from "./DriveAway";
 import { finishDriveFrame } from "./driveDone";
 import { letDriveFrameGo, ownDriveFrame, takeDriveFrame } from "./driveFrame";
 import { t } from "./i18n";
@@ -40,9 +42,10 @@ export function DriveDialog({ fileId, which, onClose, onFolder }: {
   const wait = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [again, setAgain] = useState<(() => void) | null>(null);
   useLayoutEffect(() => {
     const ahead = takeDriveFrame(fileId);
-    const taken = ahead ?? ownDriveFrame(fileId, which, () => setLoaded(true));
+    const taken = ahead ?? ownDriveFrame(fileId, which, { came: () => setLoaded(true), away: (now) => setAgain(() => now) });
     taken.title = which;
     frame.current = taken;
     if (ahead) {
@@ -89,16 +92,16 @@ export function DriveDialog({ fileId, which, onClose, onFolder }: {
     window.addEventListener("keydown", escape, true);
     return () => window.removeEventListener("keydown", escape, true);
   }, [shown, onClose]);
-  // A drive that says nothing of its dialog, or doesn't open one, isn't waited for long.
+  // A drive that says nothing of its dialog, or doesn't open one, isn't waited for long: with nothing drawn, it is still coming.
   useEffect(() => {
     if (!loaded || shown) return;
-    const timer = window.setTimeout(() => setShown(true), SILENT_MS);
-    return () => window.clearTimeout(timer);
+    const timer = window.setInterval(() => { if (frame.current && ownPageDrawn(frame.current)) setShown(true); }, SILENT_MS);
+    return () => window.clearInterval(timer);
   }, [loaded, shown]);
   if (shown) return null;
   return (
-    <div ref={wait} className="drive-wait" data-shares={shares.has(which) || undefined} tabIndex={-1} aria-busy="true" aria-label={t("app.loading")} onClick={onClose}>
-      <span className="drive-wait-spinner" />
+    <div ref={wait} className="drive-wait" data-shares={shares.has(which) || undefined} tabIndex={-1} aria-busy={!again} aria-label={again ? undefined : t("app.loading")} onClick={onClose}>
+      {again ? <DriveAway again={again} /> : <span className="drive-wait-spinner" />}
     </div>
   );
 }

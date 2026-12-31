@@ -14,6 +14,7 @@ import { engineBase, engineCanDraw, openInEngine } from "./engine";
 import { hangulBase } from "./hangul";
 import { kindInfo, type HomeKind } from "./kinds";
 import { setWorkbookLocale } from "./menus/sheetLocale";
+import { fontsNamed } from "./hangulFaces";
 import { givePages, pagesOfHangul, pagesWanted } from "./pages";
 import { givePicture, pictureOfPage } from "./pictures";
 import { hangulFile, localeKept } from "./read";
@@ -51,7 +52,7 @@ export function PicturePage({ kind, fileId, language, what }: { kind: HomeKind; 
       if (!engine) {
         const file = await orNone(() => hangulFile(base, bytes));
         if (!file) return false;
-        return what === "pages" ? givePages(fileId, revision, await pagesOfHangul(file)) : givePicture(fileId, await pictureOfPage(file.renderPageSvg(0)));
+        return what === "pages" ? givePages(fileId, revision, await pagesOfHangul(file)) : givePicture(fileId, await pictureOfPage(file.renderPageSvg(0), fontsNamed(file)));
       }
       const sheet = canvas.current;
       if (!sheet || !(await engineCanDraw(base))) return false;

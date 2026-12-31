@@ -16,6 +16,7 @@
 // tick and what the page does after it are one thing to undo (oneUndo.ts),
 // unless the person typed in between.
 import { fieldEnter, imeComposing } from "@leafen/shared-web/fieldKeyBoundary";
+import { cellsBetween, earlier, several } from "../chosenCells";
 import { END, lettersAfter, perFrame, together, type Call, type Control } from "../engineCalls";
 import { asOne } from "../pageEngine";
 
@@ -86,16 +87,24 @@ async function inFrames(control: Control, groups: Call[][]): Promise<void> {
   }
 }
 
+/** The paragraphs chosen beside one another, the last last; of those in several cells, the last pressed. One chosen with its end is chosen up to the beginning of the next, which isn't. */
+function chosenPaths({ anchor, focus }: Selection): number[][] {
+  const [start, end] = earlier(anchor, focus) ? [anchor, focus] : [focus, anchor];
+  const cells = cellsBetween({ anchor, focus });
+  if (cells && several(cells)) return [focus.path];
+  const within = start.path.slice(0, -1), first = start.path[start.path.length - 1];
+  if (JSON.stringify([start.story, within]) !== JSON.stringify([end.story, end.path.slice(0, -1)])) return [focus.path];
+  const last = Math.max(first, end.path[end.path.length - 1] - (end.off === 0 ? 1 : 0));
+  return Array.from({ length: last - first + 1 }, (_, n) => [...within, first + n]);
+}
+
 /**
  * The toolbar's checklist: the paragraphs chosen made items — struck through as they are ticked, or not —, or, all
  * being items already, plain again.
  */
 export async function toggleChecklist(control: Control, strike = true): Promise<void> {
-  const { anchor, focus } = (await control.execute("document.selection")) as Selection;
-  const flat = anchor.path.length === 1 && focus.path.length === 1 && anchor.story === focus.story;
-  const paths = flat
-    ? Array.from({ length: Math.abs(focus.path[0] - anchor.path[0]) + 1 }, (_, n) => [Math.min(anchor.path[0], focus.path[0]) + n])
-    : [focus.path];
+  const chosen = (await control.execute("document.selection")) as Selection;
+  const { focus } = chosen, paths = chosenPaths(chosen);
   const found = await paragraphsAt(control, paths);
   // What is no paragraph among them, a table, stays as it is.
   const words = paths.filter((_, n) => found[n].paragraph);

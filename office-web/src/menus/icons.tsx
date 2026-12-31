@@ -95,9 +95,19 @@ const rightwardMarks: Partial<Record<ToolIcon, ReactNode>> = {
   indent: <path d="M4 5h16M4 10h9M4 14h9M4 19h16M19 9l-3 3 3 3" />,
 };
 
-/** `rightward`: the line the person is in reads from the right. Undo and redo turn over with the screen instead (readingSides.css). */
-export const ToolMark = ({ name, size = 20, rightward }: { name: ToolIcon; size?: number; rightward?: boolean }) => {
-  const mark = (rightward && rightwardMarks[name]) || marks[name];
+/** A mark over the bar of a colour, which is `colour`; without one, there is no bar. */
+const overBar: Partial<Record<ToolIcon, ReactNode>> = {
+  fill: <g transform="translate(3 -1) scale(.8)">{marks.fill as ReactNode}</g>,
+  stroke: <path d="m6 14 9-9 3 3-9 9H6z" />,
+};
+
+/**
+ * `rightward`: the line the person is in reads from the right. Undo and redo turn over with the screen instead
+ * (readingSides.css). `colour`: the colour where the person is, RRGGBB, in the bar under the mark; null for none.
+ */
+export const ToolMark = ({ name, size = 20, rightward, colour }: { name: ToolIcon; size?: number; rightward?: boolean; colour?: string | null }) => {
+  const over = colour === undefined ? undefined : overBar[name];
+  const mark = over ? <>{over}{colour && <path d="M4 21.5h16" strokeWidth="4" stroke={`#${colour}`} />}</> : (rightward && rightwardMarks[name]) || marks[name];
   return (
     <svg data-leafen-icon-glyph={name === "undo" || name === "redo" ? name : undefined} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden>
       {typeof mark === "function" ? mark() : mark}

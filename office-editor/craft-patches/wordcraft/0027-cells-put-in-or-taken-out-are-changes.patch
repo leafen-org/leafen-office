@@ -1,8 +1,8 @@
 diff --git a/crates/doc/src/edit.rs b/crates/doc/src/edit.rs
-index 6e11d7f..08da709 100644
+index 7fa30a3..6de707a 100644
 --- a/crates/doc/src/edit.rs
 +++ b/crates/doc/src/edit.rs
-@@ -597,10 +597,13 @@ impl Relink<'_> {
+@@ -955,10 +955,13 @@ impl Relink<'_> {
          }
      }
  
@@ -18,10 +18,10 @@ index 6e11d7f..08da709 100644
              let Some(change) = props.fmt_change.as_deref_mut() else { break };
              props = &mut change.old;
 diff --git a/crates/doc/src/props/table_props.rs b/crates/doc/src/props/table_props.rs
-index 6e39c41..c12e147 100644
+index c0f2c67..4166cd1 100644
 --- a/crates/doc/src/props/table_props.rs
 +++ b/crates/doc/src/props/table_props.rs
-@@ -306,6 +306,12 @@ pub struct CellProps {
+@@ -312,6 +312,12 @@ pub struct CellProps {
      /// Tracked formatting change (`w:tcPrChange`).
      #[serde(skip_serializing_if = "Option::is_none")]
      pub fmt_change: Option<Box<PropChange<CellProps>>>,
@@ -35,10 +35,10 @@ index 6e39c41..c12e147 100644
      #[serde(skip_serializing_if = "Option::is_none")]
      pub merge_change: Option<CellMergeChange>,
 diff --git a/crates/doc/src/table.rs b/crates/doc/src/table.rs
-index 5701a71..6a579ee 100644
+index 1e568f4..52bf991 100644
 --- a/crates/doc/src/table.rs
 +++ b/crates/doc/src/table.rs
-@@ -125,7 +125,9 @@ impl Table {
+@@ -140,7 +140,9 @@ impl Table {
              for cell in &row.cells {
                  let end = g.saturating_add(cell.span());
                  if any && g < hi && end > lo {
@@ -49,7 +49,7 @@ index 5701a71..6a579ee 100644
                  }
                  g = end;
              }
-@@ -219,8 +221,8 @@ impl Table {
+@@ -234,8 +236,8 @@ impl Table {
          for c in &src.cells {
              let mut nc = Cell::empty();
              nc.props = c.props.clone();
@@ -61,10 +61,10 @@ index 5701a71..6a579ee 100644
                  nc.props.vmerge = VMerge::None;
              }
 diff --git a/crates/engine/src/cmd/fmt_revisions.rs b/crates/engine/src/cmd/fmt_revisions.rs
-index 42459c3..f34bc3f 100644
+index a246dea..8689900 100644
 --- a/crates/engine/src/cmd/fmt_revisions.rs
 +++ b/crates/engine/src/cmd/fmt_revisions.rs
-@@ -221,7 +221,7 @@ fn strip_row(r: &RowProps) -> RowProps {
+@@ -222,7 +222,7 @@ fn strip_row(r: &RowProps) -> RowProps {
      RowProps { fmt_change: None, ins: None, del: None, ..r.clone() }
  }
  fn strip_cell(c: &CellProps) -> CellProps {
@@ -73,7 +73,7 @@ index 42459c3..f34bc3f 100644
  }
  fn strip_section(s: &SectionProps) -> SectionProps {
      SectionProps { fmt_change: None, headers: Default::default(), footers: Default::default(), ..s.clone() }
-@@ -468,7 +468,8 @@ pub fn resolve_cell(c: &mut Cell, accept: bool) -> bool {
+@@ -541,7 +541,8 @@ pub fn resolve_cell(c: &mut Cell, accept: bool) -> bool {
      c.props.merge_change = None;
      let width = c.props.width;
      if let Some(ch) = c.props.fmt_change.take().filter(|_| !accept) {
@@ -84,31 +84,31 @@ index 42459c3..f34bc3f 100644
      c.props.width != width
  }
 diff --git a/crates/engine/src/cmd/paste_cells.rs b/crates/engine/src/cmd/paste_cells.rs
-index e4c1b32..8b417c8 100644
+index e95e646..5f41ea6 100644
 --- a/crates/engine/src/cmd/paste_cells.rs
 +++ b/crates/engine/src/cmd/paste_cells.rs
-@@ -238,7 +238,7 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize) -> (usize, usize) {
+@@ -349,7 +349,7 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize, formatting: CellFor
          .map(|sr| {
              let mut row = Row { props: template.props.clone(), ..Row::default() };
              row.props.header = false;
 -            // A tracked insertion or deletion is that row's own.
 +            // A tracked insertion or deletion is that row's own, and its cells'.
              (row.props.ins, row.props.del) = (None, None);
-             row.cells = template
-                 .cells
-@@ -247,6 +247,7 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize) -> (usize, usize) {
-                 .map(|(dc, sc)| {
+             row.cells = grid_starts(sr)
+                 .into_iter()
+@@ -358,6 +358,7 @@ fn insert_source_rows(t: &mut Table, src: &Table, at: usize, formatting: CellFor
+                     let dc = template.cells.get(i)?;
                      let mut c = Cell::empty();
                      c.props = dc.props.clone();
 +                    (c.props.ins, c.props.del) = (None, None);
-                     c.blocks = sc.blocks.clone();
-                     c
-                 })
+                     if dc.span() != sc.span() || t.grid_col(at, i) != start {
+                         c.props.width = Some(t.grid.iter().skip(start).take(sc.span()).sum());
+                         c.props.width_pct = None;
 diff --git a/crates/engine/src/cmd/review/changes.rs b/crates/engine/src/cmd/review/changes.rs
-index 40194f4..3f7499f 100644
+index 895ad9c..4e4b928 100644
 --- a/crates/engine/src/cmd/review/changes.rs
 +++ b/crates/engine/src/cmd/review/changes.rs
-@@ -646,12 +646,12 @@ fn remap_row_props(mut r: &mut wordcraft_doc::props::RowProps, remap: &[Option<u
+@@ -673,12 +673,12 @@ fn remap_row_props(mut r: &mut wordcraft_doc::props::RowProps, remap: &[Option<u
      changed
  }
  
@@ -124,7 +124,7 @@ index 40194f4..3f7499f 100644
          }
          let Some(ch) = c.fmt_change.as_deref() else { break };
          if !f(ch.rev) {
-@@ -664,6 +664,8 @@ fn collect_cell_props(mut c: &wordcraft_doc::props::CellProps, f: &mut impl FnMu
+@@ -691,6 +691,8 @@ fn collect_cell_props(mut c: &wordcraft_doc::props::CellProps, f: &mut impl FnMu
  fn remap_cell_props(mut c: &mut wordcraft_doc::props::CellProps, remap: &[Option<u32>]) -> bool {
      let mut changed = false;
      loop {
@@ -133,7 +133,7 @@ index 40194f4..3f7499f 100644
          if let Some(m) = c.merge_change {
              let next = lookup_rev(m.rev, remap).map(|rev| wordcraft_doc::props::CellMergeChange { rev, ..m });
              if next != c.merge_change {
-@@ -1132,9 +1134,9 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
+@@ -1159,9 +1161,9 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
      // A caret in a paragraph whose own formatting changed (and no tracked text around it).
      let mut caret_props = None;
      let ranged = a != b;
@@ -146,8 +146,8 @@ index 40194f4..3f7499f 100644
          s.sel = Selection::caret(s.doc.clamp(&a));
          return if next { select_next_unresolved(s) } else { sel_result(s) };
      }
-@@ -1169,16 +1171,16 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
-     let moves = crate::cmd::moves::names_in(s, &a, &b, caret_mark.as_ref());
+@@ -1197,16 +1199,16 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
+     let resolution = if accept { Resolution::AcceptSelection(&move_revisions) } else { Resolution::Reject };
      let mut whole: Option<Vec<u32>> = None;
      for path in s.doc.paths_between(&a, &b).into_iter().rev() {
 -        if whole.as_ref().is_some_and(|row| path.0.starts_with(row)) {
@@ -169,7 +169,7 @@ index 40194f4..3f7499f 100644
              continue;
          }
          let len = s.doc.para(a.story, &path).map(|p| p.len()).unwrap_or(0);
-@@ -1202,14 +1204,16 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
+@@ -1230,14 +1232,16 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
      if next { select_next_unresolved(s) } else { sel_result(s) }
  }
  
@@ -192,7 +192,7 @@ index 40194f4..3f7499f 100644
      let mut others =
          p.run_ranges().filter(|(r, _)| r.start <= to && from <= r.end && (r.start < to || from < r.end)).map(|(_, c)| theirs(c)).peekable();
      (others.peek().is_none() || others.any(|one| one)).then_some(found)
-@@ -1225,8 +1229,8 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1253,8 +1257,8 @@ fn changes(s: &Session) -> Vec<Change> {
              out.push(Change { style: Some(st.id.clone()), ..Change::format(start.clone(), start.clone(), rev, props) });
          }
      }
@@ -203,7 +203,7 @@ index 40194f4..3f7499f 100644
      // The mark of a paragraph before tables put in or taken out with it: told after them, as it joins its paragraph to the
      // one after them, which it can only once they are gone.
      let mut held: Option<(wordcraft_doc::Path, Change)> = None;
-@@ -1235,15 +1239,15 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1263,15 +1267,15 @@ fn changes(s: &Session) -> Vec<Change> {
          if held.as_ref().is_some_and(|(before, _)| path.0.len() <= before.0.len() || !path.0.starts_with(before.parent())) {
              out.extend(held.take().map(|(_, change)| change));
          }
@@ -226,7 +226,7 @@ index 40194f4..3f7499f 100644
                  let at = one.map_or(out.len(), |(.., at)| at);
                  if at == out.len() {
                      let (kind, rev) = if marks.del.is_some() { ("delete", marks.del) } else { ("insert", marks.ins) };
-@@ -1253,13 +1257,15 @@ fn changes(s: &Session) -> Vec<Change> {
+@@ -1281,13 +1285,15 @@ fn changes(s: &Session) -> Vec<Change> {
              }
          }
          if let Some((_, _, at)) = &whole
@@ -560,10 +560,10 @@ index 17dc2cc..40b6268 100644
  fn fits(row: &wordcraft_doc::table::Row, grid: &[f32]) -> bool {
      let mut at = row.first_grid();
 diff --git a/crates/engine/src/cmd/tools/compare.rs b/crates/engine/src/cmd/tools/compare.rs
-index 95be862..b3f09e6 100644
+index c30a52a..b203788 100644
 --- a/crates/engine/src/cmd/tools/compare.rs
 +++ b/crates/engine/src/cmd/tools/compare.rs
-@@ -348,7 +348,7 @@ fn strip_block_revisions(b: &mut Block) {
+@@ -1131,7 +1131,7 @@ fn strip_block_revisions(b: &mut Block, preserve_del: Option<u32>) {
                      }
                      for cell in &mut row.cells {
                          cell.props.fmt_change = None;
@@ -573,17 +573,17 @@ index 95be862..b3f09e6 100644
                      }
                  }
 diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
-index dd86d1a..776aaf0 100644
+index f5ae928..35c64a7 100644
 --- a/crates/engine/src/tests.rs
 +++ b/crates/engine/src/tests.rs
-@@ -28,6 +28,7 @@ mod paragraph_sort;
- mod paste_table_in_cell;
+@@ -32,6 +32,7 @@ mod paste_table_in_cell;
  mod revision_checks;
+ mod similar;
  mod table_sort;
 +mod tracked_cells;
  mod tracked_rows;
  mod typing;
- mod wordart;
+ mod unbold_pasted;
 diff --git a/crates/engine/src/tests/tracked_cells.rs b/crates/engine/src/tests/tracked_cells.rs
 new file mode 100644
 index 0000000..3ee8199
@@ -708,7 +708,7 @@ index 0000000..3ee8199
 +    assert_eq!(words(&s), ["a1 b1 c1", "a2 c2"]);
 +}
 diff --git a/crates/layout/src/display.rs b/crates/layout/src/display.rs
-index de9a9e6..ad250d9 100644
+index deff16a..44ca2e9 100644
 --- a/crates/layout/src/display.rs
 +++ b/crates/layout/src/display.rs
 @@ -33,11 +33,13 @@ pub(crate) use page::rule_width;
@@ -731,10 +731,10 @@ index de9a9e6..ad250d9 100644
  
  #[derive(Clone, Debug)]
 diff --git a/crates/layout/src/display/lines.rs b/crates/layout/src/display/lines.rs
-index fe0d50e..be4b757 100644
+index b5473e7..ff02122 100644
 --- a/crates/layout/src/display/lines.rs
 +++ b/crates/layout/src/display/lines.rs
-@@ -598,10 +598,10 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+@@ -635,10 +635,10 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
      let (doc, story, path, para, pl, line, x, base, opts, authors, alpha) =
          (ctx.doc, ctx.story, ctx.path, ctx.para, ctx.pl, ctx.line, ctx.x, ctx.base, ctx.opts, ctx.authors, ctx.alpha);
      let marks = opts.always.shown(opts.marks);
@@ -749,7 +749,7 @@ index fe0d50e..be4b757 100644
          let msize = pl.styles.first().map(|s| s.size).unwrap_or(11.0);
          for k in line.c0..line.c1 {
              let Some(c) = pl.clusters.get(k) else { continue };
-@@ -638,7 +638,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+@@ -677,7 +677,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
          // A deleted paragraph mark that isn't shown (no markup, or its mark is Hidden) draws no ¶.
          let mark_gone =
              para.is_some_and(|p| p.mark.del.is_some() && (!opts.markup || opts.revisions.hides_deletion(doc.move_name(p.mark.del).is_some())));
@@ -758,7 +758,7 @@ index fe0d50e..be4b757 100644
              // The mark follows the line's visual end, past every glyph, even where the
              // logically last text runs against the paragraph's direction.
              let ex = x + line.visual_end_x();
-@@ -648,7 +648,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+@@ -687,7 +687,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
              // A tracked (inserted or deleted) paragraph mark is drawn in its author's colour.
              let m = &opts.revisions;
              let by_author = |r: u32| authors.color(r);
@@ -767,20 +767,20 @@ index fe0d50e..be4b757 100644
              let color = para.filter(|_| opts.markup && m.insertions_deletions).and_then(|p| match of_mark(p) {
                  (_, Some(r)) if doc.move_name(Some(r)).is_some() => Some(m.move_from_color.unwrap_or_else(|| by_author(r))),
                  (Some(r), None) if doc.move_name(Some(r)).is_some() => Some(m.move_to_color.unwrap_or_else(|| by_author(r))),
-@@ -662,7 +662,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
-                 section_break_mark(start, x0, x1, base, size, alpha, out);
-             } else {
-                 out.push(Draw::Mark { x: mx, baseline: base, size, ch: '¶', color });
+@@ -708,7 +708,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+                     synth_italic: s.synth_italic,
+                 });
+                 out.push(Draw::Mark { x: mx, baseline: base, size, ch: '¶', color, font });
 -                if row_out.is_some() && m.delete_mark == DeleteMark::Strikethrough {
 +                if whole_out.is_some() && m.delete_mark == DeleteMark::Strikethrough {
                      let (y, color) = (base - size * 0.28, color.unwrap_or(Rgb::BLACK));
                      let (x0, x1) = (mx - size * 0.05, mx + size * 0.65);
                      out.push(Draw::Line { x0, y0: y, x1, y1: y, width: (size / 14.0).max(0.6), color, stroke: Stroke::Solid, alpha, text_bg: None });
 diff --git a/crates/layout/src/display/page.rs b/crates/layout/src/display/page.rs
-index b96d63e..9c6b6cf 100644
+index 1b94cac..fbd9b52 100644
 --- a/crates/layout/src/display/page.rs
 +++ b/crates/layout/src/display/page.rs
-@@ -383,7 +383,7 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
+@@ -442,7 +442,7 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
          let (text, fmt) = (m.insertions_deletions, m.formatting);
          let para = doc.para(*story, path);
          let mark_rev = para.is_some_and(|p| (text && (p.mark.ins.is_some() || p.mark.del.is_some())) || (fmt && p.mark.fmt_change.is_some()))

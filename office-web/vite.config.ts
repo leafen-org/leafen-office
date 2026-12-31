@@ -73,7 +73,8 @@ const beginFirst = (): Plugin => {
 export default defineConfig({
   base: "/office/",
   plugins: [
-    react(),
+    // A way through the screens said in a line is drawn whole (shared-web/src/waysWhole).
+    react({ jsxImportSource: "@leafen/shared-web/waysWhole" }),
     installManifest({
       start: "/office/document",
       colour: "#f6f8fc",

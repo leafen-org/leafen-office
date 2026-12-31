@@ -15,6 +15,7 @@ import { useTypedOver } from "@leafen/shared-web/typedOver";
 import { together, type Call, type Control } from "./engineCalls";
 import { entered } from "./entered";
 import { formatNumber, t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { PageBreaks } from "./PageBreaks";
 import type { Breaks, PageList } from "./pageBreakLines";
 import { drawAside, drawPage, putDrawn, readPdf, type Drawable } from "./printPages";
@@ -165,12 +166,16 @@ export function PrintSettings({ control, pdf, hold, keeping = false, onPrint, on
   }, [control, pdf, put, drawnInView]);
   const close = useRef(onClose);
   close.current = onClose;
-  /** Has the sheets as they were before this was opened, and closes it. */
+  /** Has the sheets as they were before this was opened. */
+  const untry = useCallback(() => {
+    const back = async () => control && together(control, Array.from({ length: steps.current }, (): Call => ["edit.undo"])).then(() => void (steps.current = 0));
+    return (doing.current = doing.current.then(back).catch(() => undefined));
+  }, [control]);
+  /** And closes it. */
   const cancel = useCallback(() => {
     shown.current = false;
-    const back = async () => control && together(control, Array.from({ length: steps.current }, (): Call => ["edit.undo"])).then(() => void (steps.current = 0));
-    return (doing.current = doing.current.then(back).catch(() => undefined)).then(() => close.current());
-  }, [control]);
+    return untry().then(() => close.current());
+  }, [untry]);
   useEffect(() => {
     if (!control) return;
     shown.current = true;
@@ -186,9 +191,11 @@ export function PrintSettings({ control, pdf, hold, keeping = false, onPrint, on
     })().catch(() => setFailed(true));
     return () => {
       shown.current = false;
-      void hold(null);
+      // Gone with what it tried still in the file, as when it couldn't be drawn: that is taken back before anything is saved again.
+      if (steps.current) void untry().then(() => hold(null));
+      else void hold(null);
     };
-  }, [control, draw, cancel, hold]);
+  }, [control, draw, untry, cancel, hold]);
 
   /** The settings as read, with what was chosen of the margins and the header and footer since: a choice right after another is made on that one. */
   const chosenOn = (read: Setup): Setup => {
@@ -218,7 +225,8 @@ export function PrintSettings({ control, pdf, hold, keeping = false, onPrint, on
   const choose = (next: Printed) => (setWhat(next), draw(next, chosen));
   const next = () => {
     if (!control || !pages) return;
-    void doing.current.then(() => together(control, put(what))).catch(() => undefined).then(() => (onPrint(pages.bytes), onClose()));
+    // Kept from here on: it is no longer tried, to be taken back as this goes.
+    void doing.current.then(() => together(control, put(what))).catch(() => undefined).then(() => ((steps.current = 0), onPrint(pages.bytes), onClose()));
   };
   if (writing && setup) return <HeaderFields setup={chosenOn(setup)} onClose={() => setWriting(false)} onDone={(words) => (setWriting(false), change(words))} />;
   const breaksNow: Breaks | null = setup && broken(setup) ? { rows: setup.row_breaks, columns: setup.col_breaks, scale: Math.round(setup.scale) } : null;
@@ -401,12 +409,9 @@ function Choice<Value extends string>({ label, value, choices, onChoose }: {
   return (
     <label className="print-choice">
       <span>{label}</span>
-      <span className="print-select">
-        <select value={value} onChange={(event) => onChoose(event.target.value as Value)}>
-          {choices.map(([one, name]) => <option key={one} value={one}>{name}</option>)}
-        </select>
-        <CaretDownIcon size={16} />
-      </span>
+      <ListPick className="print-select" value={value} onChange={(event) => onChoose(event.target.value as Value)}>
+        {choices.map(([one, name]) => <option key={one} value={one}>{name}</option>)}
+      </ListPick>
     </label>
   );
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { createPortal } from "react-dom";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
 import { CheckIcon, CloseIcon, MoreVerticalIcon } from "@leafen/shared-web/icons";
+import type { WhoseIs } from "./commentWriters";
 import type { Change, Suggestion, Thread } from "./documentMarks";
 import { useDraft, useGoesIn } from "./drafts";
 import { sentByKeys } from "./entered";
@@ -34,21 +35,21 @@ const unread: [RegExp, MessageKey][] = [[/\t\n/u, "insert.table"], [/\f/u, "inse
 const plain = (text: string) => text.replace(/[\s\u000E\uFFFC]+/gu, "");
 
 /** One side of a suggestion, where it has any of it: its words and what is among them, or else what else it is of, `slight` beside words. */
-function sideOf(parts: Change[]): (Side & { slight: boolean }) | undefined {
+function sideOf(parts: Change[]): Side | undefined {
   if (!parts.length) return undefined;
   const text = parts.map((part) => part.text).join("");
-  const held = parts.flatMap(({ holds }) => (holds ? [{ name: t(things[holds.type] ?? "insert.shape"), words: holds.words }] : []));
+  const held = parts.flatMap(({ holds = [] }) => holds.map(({ type, words }) => ({ name: t(things[type] ?? "insert.shape"), words })));
   // The words alone, not the line they were begun on.
   if (plain(text) || held.length) return { words: plain(text) && text.replace(/\uFFFC/gu, "").replace(/^[\n\t]+|[\n\t]+$/gu, ""), things: held, slight: false };
   const [, name] = unread.find(([letter]) => letter.test(text)) ?? [];
   return { words: name ? "" : text, things: name ? [{ name: t(name) }] : [], slight: true };
 }
 
-/** What a suggestion does, as its card says it: a space or a line's end that goes with words of the other side is no more than how they were written over. */
+/** What a suggestion does, as its card says it. */
 function suggested(one: Suggestion): ReactNode {
   if (one.parts[0].kind === "format") return <><b>{t("margin.format")}</b> {formatted(one) || t("margin.formatOther")}</>;
   const [put, taken] = [false, true].map((out) => sideOf(one.parts.filter(({ kind }) => (kind === "delete") === out)));
-  return suggestedWords({ put: put?.slight && taken?.slight === false ? undefined : put, taken: taken?.slight && put?.slight === false ? undefined : taken });
+  return suggestedWords({ put, taken });
 }
 
 /** A button of a card's head: the keys stay with the document as it is pressed. */
@@ -135,8 +136,8 @@ export const NewCard = ({ author, placed, opening, words, onWords, onSend, onLea
 
 export type Did = { resolve: () => void; answer: (words: string) => void; rewrite: (id: number, words: string) => unknown; remove: (id: number) => void };
 
-export function ThreadCard({ thread, when, chosen, me, answer, onAnswer, onChoose, did }: {
-  thread: Thread; when: (date: string, author: string) => string; chosen: boolean; me: string;
+export function ThreadCard({ thread, when, chosen, whose, answer, onAnswer, onChoose, did }: {
+  thread: Thread; when: (date: string, author: string) => string; chosen: boolean; whose: WhoseIs;
   /** What is written in its box and not sent. */ answer: string; onAnswer: (words: string) => void; onChoose: () => void; did: Did;
 }) {
   const [menu, setMenu] = useState<{ id: number; under: DOMRect } | null>(null);
@@ -150,8 +151,7 @@ export function ThreadCard({ thread, when, chosen, me, answer, onAnswer, onChoos
   useGoesIn(rewritten, rewrite);
   const of = all.find(({ id }) => id === menu?.id);
   const items: MenuItem[] = of ? [
-    // What was said is its writer's.
-    ...(of.author === me ? [{ label: t("rules.edit"), onSelect: () => setAnew({ id: of.id, words: of.text }) }] : []),
+    ...(whose(of) === "mine" ? [{ label: t("rules.edit"), onSelect: () => setAnew({ id: of.id, words: of.text }) }] : []),
     { label: t("comments.delete"), onSelect: () => did.remove(of.id) },
   ] : [];
   const more = (id: number) => <Act label={t("home.more")} onPress={(button) => setMenu({ id, under: button.getBoundingClientRect() })}><MoreVerticalIcon size={20} /></Act>;
@@ -166,7 +166,8 @@ export function ThreadCard({ thread, when, chosen, me, answer, onAnswer, onChoos
           <CardHead author={one.author} when={when(one.date, one.author)}>
             <span className="margin-acts">
               {!n && <Act label={t("comments.resolve")} onPress={did.resolve}><CheckIcon size={20} /></Act>}
-              {more(one.id)}
+              {/* What was said is its writer's to write anew and to take away. */}
+              {whose(one) !== "theirs" && more(one.id)}
             </span>
           </CardHead>
           {said(one)}

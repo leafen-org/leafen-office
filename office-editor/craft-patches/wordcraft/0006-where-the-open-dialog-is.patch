@@ -1,5 +1,5 @@
 diff --git a/crates/ui-egui/src/control/handler.rs b/crates/ui-egui/src/control/handler.rs
-index 4d6dd5c..de237f7 100644
+index 44cbc40..e94d7ca 100644
 --- a/crates/ui-egui/src/control/handler.rs
 +++ b/crates/ui-egui/src/control/handler.rs
 @@ -58,6 +58,9 @@ pub fn inspect(app: &mut WordApp, ctx: &egui::Context) -> Value {

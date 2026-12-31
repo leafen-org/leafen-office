@@ -1,0 +1,162 @@
+diff --git a/crates/ui-egui/src/canvas/balloons.rs b/crates/ui-egui/src/canvas/balloons.rs
+index 0e1b0fa..0d00837 100644
+--- a/crates/ui-egui/src/canvas/balloons.rs
++++ b/crates/ui-egui/src/canvas/balloons.rs
+@@ -441,7 +441,8 @@ mod tests {
+         for (props, expected) in [
+             (
+                 json!({"bold": true, "font": "Georgia", "size": 14}),
+-                &["Bold", "Complex-script bold", "Font: Georgia", "Size: 14 pt", "Complex-script size: 14 pt"][..],
++                // What is set along with a property, and says the same, is told with it.
++                &["Bold", "Font: Georgia", "Size: 14 pt"][..],
+             ),
+             (
+                 json!({"italic": true, "italicCs": false, "fontCs": "Noto Sans Arabic", "fontEa": "Noto Sans CJK JP", "size": 14, "sizeCs": 16}),
+diff --git a/crates/ui-egui/src/panes/inspector.rs b/crates/ui-egui/src/panes/inspector.rs
+index 3cae1ee..762ff01 100644
+--- a/crates/ui-egui/src/panes/inspector.rs
++++ b/crates/ui-egui/src/panes/inspector.rs
+@@ -89,27 +89,47 @@ fn direct_list(v: &Value) -> Vec<String> {
+     v.as_array().map(|a| describe_props(a)).unwrap_or_default()
+ }
+ 
+-/// Each `{"prop", "value"}` of a list (the Style Inspector's, or a formatting change's) as text.
++/// Each `{"prop", "value"}` of a list (the Style Inspector's, or a formatting change's) as text, one said by another in it left out ([`told_once`]).
+ pub(crate) fn describe_props(list: &[Value]) -> Vec<String> {
+-    let has = |key: &str| list.iter().any(|d| d["prop"].as_str() == Some(key));
+-    // Setting a point indent also zeroes the matching character-based one (to cancel an inherited value);
+-    // that zero is bookkeeping, not something the user set, so it is left out next to its point indent.
+-    let accompanies_point_indent = |d: &Value| {
+-        let point = match d["prop"].as_str() {
+-            Some("indentLeftChars") => "indentLeft",
+-            Some("indentRightChars") => "indentRight",
+-            Some("indentFirstChars") => "indentFirst",
+-            _ => return false,
++    told_once(list).take(64).map(|d| describe(d["prop"].as_str().unwrap_or(""), &d["value"])).collect()
++}
++
++/// Those of `list` that say something of their own: what a command sets along with a property — Bold the complex scripts'
++/// bold too, a font that of East Asian text, an indent in points the one in characters — is told with it, once. What the
++/// other scripts have of their own is told where it is something else, and characters or auto spacing where there are any.
++fn told_once(list: &[Value]) -> impl Iterator<Item = &Value> {
++    list.iter().filter(move |d| {
++        let prop = d["prop"].as_str().unwrap_or("");
++        let main = goes_with(prop).and_then(|main| list.iter().find(|o| o["prop"] == main));
++        let own = |main: &Value| match prop {
++            "boldCs" | "italicCs" | "sizeCs" | "fontCs" | "fontEa" | "langBidi" | "langEa" => !d["value"].is_null() && d["value"] != main["value"],
++            _ => d["value"].as_f64().is_some_and(|x| x != 0.0) || d["value"] == true,
+         };
+-        d["value"].as_f64() == Some(0.0) && has(point)
+-    };
+-    list.iter().filter(|d| !accompanies_point_indent(d)).take(64).map(|d| describe(d["prop"].as_str().unwrap_or(""), &d["value"])).collect()
++        main.is_none_or(own)
++    })
++}
++
++/// The property a person knows `prop` with: its own for complex scripts, East Asian text, characters or auto spacing.
++fn goes_with(prop: &str) -> Option<&'static str> {
++    Some(match prop {
++        "boldCs" => "bold",
++        "italicCs" => "italic",
++        "sizeCs" => "size",
++        "fontCs" | "fontEa" | "fontEaTheme" => "font",
++        "langBidi" | "langEa" => "lang",
++        "indentLeftChars" => "indentLeft",
++        "indentRightChars" => "indentRight",
++        "indentFirstChars" => "indentFirst",
++        "spaceBeforeAuto" => "spaceBefore",
++        "spaceAfterAuto" => "spaceAfter",
++        _ => return None,
++    })
+ }
+ 
+ /// Describes tracked formatting, expanding the nested paragraph and character properties of a style change.
+ pub(crate) fn describe_format_change(list: &[Value], style_name: Option<&str>) -> Vec<String> {
+     let mut descriptions = Vec::new();
+-    for change in list.iter().take(64) {
++    for change in told_once(list).take(64) {
+         if descriptions.len() == 64 {
+             break;
+         }
+@@ -160,22 +180,22 @@ fn label_for(prop: &str) -> Option<&'static str> {
+         "shadow" => "Shadow",
+         "emboss" => "Emboss",
+         "engrave" => "Engrave",
+-        "kern" => "Kerning for fonts",
++        "kern" => "Kerning",
+         "emphasis" => "Emphasis mark",
+         "ligatures" => "Ligatures",
+         "snapToGrid" => "Snap to grid",
+         "symFont" => "Symbol font",
+-        "border" => "Character border",
++        "border" => "Border",
+         "webHidden" => "Hidden in web view",
+-        "noProof" => "Don't check spelling or grammar",
+-        "rtl" => "Right-to-left text",
++        "noProof" => "Do not check spelling or grammar",
++        "rtl" => "Right-to-left",
+         "cs" => "Complex script",
+         "langBidi" => "Complex-script language",
+         "langEa" => "East Asian language",
+         "fontEaTheme" => "East Asian theme font",
+-        "eastAsianLayout" => "East Asian typography",
+-        "textEffects" => "Text effects",
+-        "link" => "Linked style",
++        "eastAsianLayout" => "Asian Typography",
++        "textEffects" => "Text Effects",
++        "link" => "Hyperlink",
+         "align" => "Alignment",
+         "indentLeft" => "Left indent",
+         "indentRight" => "Right indent",
+@@ -188,15 +208,15 @@ fn label_for(prop: &str) -> Option<&'static str> {
+         "spaceBeforeAuto" => "Automatic space before",
+         "spaceAfterAuto" => "Automatic space after",
+         "adjustRightIndent" => "Adjust right indent for document grid",
+-        "textDirection" => "Text direction",
++        "textDirection" => "Text Direction",
+         "textAlignment" => "Text alignment",
+         "frame" => "Frame",
+         "kinsoku" => "Kinsoku line breaking",
+         "wordWrap" => "Break Latin words at line end",
+-        "overflowPunct" => "Hanging punctuation",
+-        "topLinePunct" => "Compress punctuation at line start",
+-        "autoSpaceDE" => "Space between East Asian and Latin text",
+-        "autoSpaceDN" => "Space between East Asian text and numbers",
++        "overflowPunct" => "Allow hanging punctuation",
++        "topLinePunct" => "Compress punctuation at the start of a line",
++        "autoSpaceDE" => "Add space between Asian and Latin text",
++        "autoSpaceDN" => "Add space between Asian text and numbers",
+         "listItem" => "List item level",
+         "spaceBefore" => "Space before",
+         "spaceAfter" => "Space after",
+diff --git a/crates/ui-egui/src/panes/tests.rs b/crates/ui-egui/src/panes/tests.rs
+index c99e738..e458a7d 100644
+--- a/crates/ui-egui/src/panes/tests.rs
++++ b/crates/ui-egui/src/panes/tests.rs
+@@ -1251,3 +1251,26 @@ fn middle_clicking_a_style_in_styles_pane_applies_nothing() {
+     h.run_steps(3);
+     assert_eq!(style_at_caret(h.state()), "Heading1", "primary click applies the style");
+ }
++
++/// A tracked formatting change is told in words, once: Bold sets the complex scripts' bold too, whose own name in the
++/// document model isn't a person's.
++#[test]
++fn a_formatting_change_is_told_once_in_words() {
++    use serde_json::json;
++
++    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello")), crate::Services::default());
++    app.run("review.trackChanges", json!({"value": true})).unwrap();
++    app.run("select.text", json!({"text": "Hello"})).unwrap();
++    let mut told = |command: &str, params: serde_json::Value| {
++        app.run(command, params).unwrap();
++        let change = wordcraft_engine::cmd::review::format_changes(&app.session).into_iter().next().expect("a tracked change");
++        app.run("edit.undo", json!({})).unwrap();
++        super::describe_format_change(&change.2, None)
++    };
++    assert_eq!(told("format.bold", json!({"value": true})), ["Bold"]);
++    assert_eq!(told("format.size", json!({"size": 20})), ["Size: 20 pt"]);
++    assert_eq!(told("para.indents", json!({"left": 36})), ["Left indent: 36 pt"]);
++    let fonts =
++        [json!({"prop": "font", "value": "Arial"}), json!({"prop": "fontCs", "value": "Arial"}), json!({"prop": "fontEa", "value": "Batang"})];
++    assert_eq!(super::describe_format_change(&fonts, None), ["Font: Arial", "East Asian font: Batang"]);
++}

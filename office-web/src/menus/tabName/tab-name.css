@@ -1,0 +1,4 @@
+/* A sheet's name written over its tab (TabName.tsx): it ends where the row of the tabs does, and its words stand where the tab's do. */
+.tab-name.name-box { position: fixed; z-index: 5; box-sizing: border-box; max-width: calc(100vw - 24px); margin: 0; padding: 12px 7px 1px; }
+.tab-name.name-box::after { padding: 0 8px; font-size: 16px; }
+.tab-name.name-box > input { box-sizing: border-box; height: 100%; padding: 0 8px; border-color: var(--accent); background: var(--panel); color: var(--text); font-size: 16px; text-align: center; }

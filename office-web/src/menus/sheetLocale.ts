@@ -3,7 +3,8 @@
 // time and date time, and the money, date and date-time columns of Insert › Prebuilt tables. An Excel file has no place
 // for one, so the drive keeps it beside the file (sheetFileLocale.ts), and one that has none is shown in the person's:
 // the language they chose, in the region their browser names it in, else the region it is most spoken in (English the
-// United States', Korean Korea's, German Germany's). The editor's engine draws the cells in the same locale (the Office
+// United States', Korean Korea's, German Germany's) — of the regions such a workbook has always been shown in, and in
+// the United States' in any other (shownUnset). The editor's engine draws the cells in the same locale (the Office
 // Editor's engine-fit.js gives it): its digits grouped and its fraction parted as the locale writes them, and a time's
 // half of the day in its words, as the samples say; the light view, which shows the workbook till the engine has it,
 // writes them so too (lightRegion). How a locale writes a day, an hour, a number and an amount is asked of the browser,
@@ -158,10 +159,22 @@ export function keptLocale(properties: Record<string, string> | null | undefined
 /** The locale of the workbook open that is its own, the one the drive keeps with it: "" for one never given any. */
 export const ownLocale = (): string => kept;
 
-/** The locale the workbook is shown in: `tag`, else its own, else the person's, by the language the screens speak. */
+// The regions a workbook that has no locale is shown in, as its engine draws it (engine-fit.js SPOKEN, which the lists are
+// held to by a test): those there were when such workbooks were made. A menu that said another's would put in an amount or
+// a day the cells beside it don't show, and the light view would change as the editor opens.
+const unsetIn = new Set(["en-US", "en-GB", "en-IN", "en-CH", "es-ES", "de-DE", "de-CH", "fr-FR", "fr-CH", "it-IT", "it-CH", "nl-NL", "pt-BR", "pt-PT",
+  "ru-RU", "cs-CZ", "ja-JP", "ko-KR", "zh-CN", "zh-TW"]);
+
+/** The locale a workbook that has none is shown in to one who speaks `language`. */
+export function shownUnset(language: string): Intl.Locale {
+  const here = sheetLocale(language), home = localeOf(language)?.maximize().region;
+  return new Intl.Locale([here.region, home].map((region) => `${here.language}-${region}`).find((one) => unsetIn.has(one)) ?? "en-US");
+}
+
+/** The locale the workbook is shown in: `tag`, else its own, else the one a workbook without any is, by the language the screens speak. */
 export function workbookLocale(tag = kept): Intl.Locale {
   const own = localeOf(tag);
-  return own?.region ? own : sheetLocale(screens());
+  return own?.region ? own : shownUnset(screens());
 }
 
 /** Takes the locale the drive keeps with the workbook open as its own ("" for none), and answers the one before; what follows it hears of a change. */
@@ -200,7 +213,7 @@ export function lightRegion(tag = kept): LightRegion {
   return { locale: localeTag(locale), date, time, own: Boolean(tag), ...(unheld(key) ? { marks: { ...numberMarks(key), am: half(false), pm: half(true) } } : {}) };
 }
 
-/** The formats of the workbook open, by its locale; of a workbook for one who speaks `language`, where it is named. */
+/** The formats of the workbook open, by its locale; of one made by a person who speaks `language`, where it is named. */
 export function sheetFormats(language?: string): SheetFormats {
   return formatsOf(language === undefined ? workbookLocale() : sheetLocale(language));
 }

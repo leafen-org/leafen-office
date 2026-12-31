@@ -9,26 +9,29 @@ import type { Coming } from "@leafen/shared-web/wholeFiles";
 import { readEngineFile } from "@leafen/shared-web/engineFiles";
 import { drawnImage, topOf } from "./pictures";
 import { officeFile } from "./shutFiles";
+import { drawsToRead } from "./read";
 import type { Paged } from "./pages";
 import { lettersOf } from "./columnLetters";
 import { pagesOfWorkbook } from "./sheetPages";
 import { pictureOfWorkbook } from "./sheetPicture";
 import { readSheetProtections, readSheetShows } from "./menus/sheetShows";
-import { bookBeside } from "./menus/carriedCells";
+import { bookBeside, copyBeside } from "./menus/carriedCells";
 import { formatNumber } from "./i18n";
 import type { Shows } from "./engineShows";
 import { pageEngine, type PageEngine } from "./pageEngine";
 import { openInRow } from "./pageRow";
-import { followWorkbook, ownLocale } from "./menus/sheetLocale";
+import { followWorkbook, lightRegion, ownLocale } from "./menus/sheetLocale";
 import { editingLocaleOf } from "./sheetFileLocale";
 import { fieldFonts, type FieldFonts } from "./fieldLetters";
 import { forEngine } from "./packages";
 import { tellUnlike, type Unlike } from "./openedUnlike";
 import { handsAtOnce, type AtOnce } from "./atOnce";
+import { putBack, whoseNow, writersAre, type WhoseAsKnown, type WhoseIs, type Writer } from "./commentWriters";
+import type { Spot } from "./chosenCells";
 
 export type Kind = "docx" | "xlsx" | "pptx";
 
-type Engine = { app: string; /** The PDF it makes, with what it can't draw put in. */ printable?: (pdf: Uint8Array, control: Control) => Promise<Uint8Array> };
+type Engine = { app: string; /** The PDF it makes, asked as `asked` says, with what it can't draw put in. */ printable?: (pdf: Uint8Array, control: Control, asked?: object) => Promise<Uint8Array> };
 /** The engine as the page asks it (pageEngine.ts). */
 export type EngineControl = PageEngine<Control>;
 export type DrawUnseen = <T>(work: () => Promise<T>) => Promise<T>;
@@ -50,8 +53,12 @@ export type Pastes = {
   now: () => Promise<void>;
   /** When the document was last given any of it, a paste or what was written behind one. */
   gaveAt?: () => number;
+  /** What waits as it was typed, in its order: words, a key, null for anything else; and who is told of each that comes. */
+  typed?: () => (string | KeyboardEvent | null)[];
+  typedTo?: (tell: () => void) => void;
 };
-export type PastMark = (made: { id: number } | { name: string }) => Promise<void>;
+/** `at` where the caret stood as a comment was put on the word around it, by the count before that: an older package doesn't go back there. */
+export type PastMark = (made: { id: number; at?: Spot } | { name: string }) => Promise<void>;
 /** What an engine says of itself and of what it shows. */
 export type Inspected = {
   documents?: { path?: string; title?: string }[]; showing?: unknown; backstage?: unknown; dialog?: unknown; dialogs?: unknown[];
@@ -63,13 +70,18 @@ type Control = {
   /** From 1.0.154: does `work` with the engine drawing all the while, its page seen or not (the package's unseen.js). */
   drawUnseen?: DrawUnseen;
   /** A presentation's, in the package beside the box its notes are written in (notes-pane.js): what is chosen in it, and the Edit menu's work there. */
-  inBox?: { words: () => string; all: () => void; remove: () => void; paste: (words: string) => void };
+  inBox?: { words: () => string; all: () => void; remove: () => void; paste: (words: string) => void; overChosen?: () => Promise<boolean> };
+  /** A later package's, for a presentation (its notes-steps.js): has what is written in its notes in it, as the step done last, and whether the notes have the keys. */
+  notesIn?: () => Promise<boolean>;
+  inNotes?: () => boolean;
   /** A later package's, in a document: puts the caret past a comment just made, or chooses the words of a bookmark again (its comment-marks.js). */
   pastMark?: PastMark;
   execute: (command: string, params?: object) => Promise<unknown>;
   request: (method: string, params?: object) => Promise<unknown>;
   uiInspect: () => Promise<Inspected>;
   shows?: Shows<Inspected>;
+  /** A later package's: whether an event of the mouse is on a bar the file is scrolled by, which takes the keys from nothing (its bars.js). */
+  onBar?: (event: MouseEvent) => boolean;
   /** From 1.0.129: has what draws words that may be written next read ahead. */
   wordsSoon?: (words: string) => void;
 };
@@ -89,6 +101,8 @@ type Host = {
   readFontsAsTheyCome?: (kind: Kind, bytes: Uint8Array, progress?: (come: number, there: number) => void, language?: string) => Promise<Fonts>;
   readHangulFonts?: (engine: Engine) => Promise<unknown[]>;
   addFonts: (control: Control, fonts: unknown[]) => Promise<void>;
+  /** From the package whose engines have their pictures seldom while the page draws a file to be read (read.ts). */
+  drawsSeldomWhile?: (is: () => boolean) => void;
   openFile: (engine: Engine, canvas: HTMLCanvasElement, name: string, bytes: Uint8Array) => void;
   /** From 1.0.84: has the engines and the fonts read by the page's own way. */
   readFilesWith?: (read: (address: string, init?: RequestInit) => Promise<Response>) => void;
@@ -150,10 +164,18 @@ export type LostCell = { sheet: string; ref: string; was?: string };
  */
 export type Kept = { bytes: Uint8Array; lost: LostCell[]; judged: boolean };
 // A package before 1.0.17 has none.
+/** From 1.0.223. */
+type TheirComments = { keepTheirs: (control: Control, kind: Kind, on: { whose: WhoseIs; kept: (author: string) => void }) => () => void };
 type KeepParts = {
-  keepParts: (file: { ext: Kind; original: Uint8Array }) => {
+  /** From 1.0.223. */
+  whoseAsKnown?: WhoseAsKnown;
+  keepParts: (file: { ext: Kind; original: Uint8Array; person: Writer }) => {
     seen: (bytes: Uint8Array) => void;
     keep: (bytes: Uint8Array) => Promise<Kept>;
+    /** The account of each of the file's comments that says one, and a save that says them with nothing waited for: none of an older package. */
+    writers?: Promise<Map<string, string>>;
+    unsigned?: Promise<Set<string>>;
+    now?: (bytes: Uint8Array) => Uint8Array;
   };
 };
 
@@ -176,6 +198,7 @@ export function prepareEngine(base: string, kind: Kind | null, heard?: (come: nu
   void (import(/* @vite-ignore */ `${base}craft-host.js`) as Promise<Host>)
     .then((host) => {
       host.readFilesWith?.(readEngineFile);
+      host.drawsSeldomWhile?.(drawsToRead);
       const coming = host.prepareEngine?.(host.engines[kind]);
       if (heard) coming?.listen?.(heard);
     })
@@ -202,6 +225,15 @@ export type PressedPlace = {
 };
 export type Presses = { down: () => boolean; stop: () => void };
 export const pressedPlace = (base: string) => partOf<PressedPlace>(base, "pressed-place.js");
+
+/** What of an engine is asked to show a place in its file. */
+export type Looks = Pick<Control, "execute" | "request" | "uiInspect">;
+/** What the person was reading in the file read first, shown in the editor (read-place.js): none in a package before it, where the editor is as it opens. */
+export type ReadPlace = {
+  lookedAt: (kind: Kind, light: HTMLElement, tabs: HTMLElement, always?: boolean) => object | null;
+  lookAt: (kind: Kind, control: Looks, canvas: HTMLCanvasElement, place: object, signal: AbortSignal) => Promise<boolean>;
+};
+export const readPlace = (base: string) => (import(/* @vite-ignore */ `${base}read-place.js`) as Promise<ReadPlace>).catch(() => null);
 
 /** The fonts `read` reads, those this browser kept cut short fetched anew and read again: a font is none of what breaks for good in a page. */
 async function wholeFonts(base: string, read: () => Promise<Fonts>): Promise<Fonts> {
@@ -259,6 +291,14 @@ function wordOptions(kind: Kind) {
   window.localStorage.setItem(key, kept);
 }
 
+let begun = false;
+/**
+ * Whether an engine was started in this page, which runs one of a kind and no more: started once more it draws a file on
+ * another canvas, while what commands it (window.<app>) goes on commanding the first. A file opened so was saved as the
+ * one before it was, by who had that open, and what was written in it never was. What opens a file again loads its page anew.
+ */
+export const engineBegun = () => begun;
+
 /**
  * Starts the engine for a kind on a canvas and opens bytes in it, the
  * person's name as the author of what they comment and change, which the
@@ -274,9 +314,9 @@ function wordOptions(kind: Kind) {
  * have saved the file under another name or in another format.
  */
 export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasElement, name: string, content: Uint8Array,
-  context: { locale: string; theme: string; author: string },
+  context: { locale: string; theme: string; author: string; account?: string },
   on: {
-    save: (saved: Saved) => void; dirty: (dirty: boolean) => void; typing: (typing: boolean) => void; another: () => void; opened: () => void;
+    save: (saved: Saved) => void; dirty: (dirty: boolean) => void; typing: (typing: boolean) => void; another: () => void; opened: (control: Looks) => void;
     /** A save wasn't asked of the engine: a document other than the file's own is in front. */
     notOwn?: () => void;
     /** The engine itself while it comes, the first time in a browser: the bytes come and there are. */
@@ -291,6 +331,7 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
     fontsCame?: () => void;
   },
 ): Promise<OpenedEngine> {
+  begun = true;
   tellUnlike(null);
   // One kept shut opens by the passwords the page keeps, or fails: an engine given it so waits without end, or says it is damaged.
   const { bytes } = await officeFile(base, kind, content);
@@ -298,9 +339,12 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
   host.readFilesWith?.(readEngineFile);
   const fit = await partOf<Fit>(base, "engine-fit.js");
   const parts = await partOf<KeepParts>(base, "keep-parts.js").catch(() => null);
-  const readied = forEngine(base, kind, bytes);
+  const readied = forEngine(base, kind, bytes, kind === "xlsx" ? lightRegion() : undefined);
   const engine = host.engines[kind];
-  const keeper = parts?.keepParts({ ext: kind, original: bytes });
+  const me = { name: context.author, account: context.account ?? "" };
+  const keeper = parts?.keepParts({ ext: kind, original: bytes, person: me });
+  // Not of one opened beside it to be printed or drawn, in which nobody writes.
+  if (context.account) writersAre(parts?.whoseAsKnown, keeper?.writers && keeper.unsigned && { writers: keeper.writers, unsigned: keeper.unsigned }, me);
   // The engine's save of the file untouched goes to the keeping, not the drive;
   // a change the engine tells of before it makes that save no untouched one.
   let untouched: ((saved: Saved) => void) | null = null;
@@ -321,7 +365,7 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
       asides.delete(ending);
     }
   };
-  const printable = async (pdf: Uint8Array) => (engine.printable ? engine.printable(pdf, control) : pdf);
+  const printable = async (pdf: Uint8Array, asked?: object) => (engine.printable ? engine.printable(pdf, control, asked) : pdf);
   let oneDocument: OneDocument | void = undefined;
   const atOnce = handsAtOnce(base, kind, () => control);
   // A document's fields are drawn in fonts that go into no file (fieldLetters.ts).
@@ -381,7 +425,11 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
       failed: (detail: { error?: unknown }) => fail(new Error(String(detail?.error ?? "the editor couldn't start"))),
       dirty: (detail: { dirty?: boolean }) => {
         if (detail?.dirty) changed = true;
-        on.dirty(atOnce.dirty(Boolean(detail?.dirty)));
+        const dirty = atOnce.dirty(Boolean(detail?.dirty)), copying = dirty && copyBeside();
+        if (!copying) return on.dirty(dirty);
+        // Of the copy alone, or of the file too: changed meanwhile, it is told of no more, so it is asked once the copy is closed.
+        void copying.then(() => control.execute("document.inspect")).then((book) => Boolean((book as { dirty?: boolean } | null)?.dirty), () => true)
+          .then((own) => own && on.dirty(true));
       },
       save: handed,
       // What the engine prints itself, by its keys or its print page.
@@ -449,7 +497,11 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
   // not a change: the file isn't touched.
   if (kind === "docx") await openInRow(control).catch(() => undefined);
   await fit.fitDocument?.(control, kind);
-  on.opened();
+  on.opened(control);
+  // What another said on a cell stays, where the engine's own list of the comments would take it away.
+  if (kind === "xlsx" && context.account) {
+    void partOf<TheirComments>(base, "their-comments.js").then(({ keepTheirs }) => keepTheirs(control, kind, { whose: whoseNow, kept: putBack })).catch(() => undefined);
+  }
   // The page edits its one file: another document the engine opens is closed.
   oneDocument = fit.keepOneDocument(control, canvas, kind, () => name, on.another, bookBeside);
   if (keeper) {
@@ -503,8 +555,8 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
   const pdf = async (what: PrintedPart = "all"): Promise<Uint8Array> => {
     if (kind === "docx") return aside("leafen-pages.pdf", "file.exportPdf", { path: "leafen-pages.pdf" });
     if (kind === "pptx") return aside(".pdf", "app.print", {});
-    const { base64 } = (await control.execute("file.print", typeof what === "string" ? { sheets: what } : what)) as { base64: string };
-    return printable(Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)));
+    const asked = typeof what === "string" ? { sheets: what } : what, { base64 } = (await control.execute("file.print", asked)) as { base64: string };
+    return printable(Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)), asked);
   };
   const pages = async (saved: Uint8Array): Promise<Paged> => {
     const sheets = kind === "xlsx" ? await pagesOfWorkbook(saved, (sheet, rows, columns) => shownCells(control, sheet, rows, columns)).catch(() => null) : null;
@@ -513,7 +565,10 @@ export async function openInEngine(base: string, kind: Kind, canvas: HTMLCanvasE
   const chosen = new Set<string>();
   const more = () => fonts.then((read) => read?.more(control, [...chosen])).catch(() => undefined);
   const made = (path: string, command: string, params: object = {}) => aside(path, command, { ...params, path });
-  const now: AtOnce["now"] = (sure, give, how) => atOnce.now(sure, (left, clean) => give(left && (ownFonts?.inOwnFontsNow(left) ?? left), clean), how);
+  const now: AtOnce["now"] = (sure, give, how) => atOnce.now(sure, (left, clean) => {
+    const own = left && (ownFonts?.inOwnFontsNow(left) ?? left);
+    give(own && (keeper?.now?.(own) ?? own), clean);
+  }, how);
   return { control: pageEngine(control, kind, fields, (font) => chosen.add(font)), save, underDraft, keep, now, picture, pdf, made, pages, fonts: more, ran: () => oneDocument?.() };
 }
 

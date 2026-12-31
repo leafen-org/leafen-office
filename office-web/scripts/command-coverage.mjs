@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
-import { engineKeysOf, written } from './engine-keys.mjs'
+import { writeEngineKeys } from './engine-keys.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const out = `${root}/src/menus/command-coverage.json`
@@ -106,7 +106,7 @@ const alone = {
       xlsx: ['chart.selectData', 'data.fromTextCsv', 'data.getData', 'file.exportCsv', 'file.exportHtml', 'file.properties'],
       pptx: ['chart.data', 'chart.options', 'edit.pasteSpecial', 'file.properties', 'format.autofit', 'format.language', 'insert.zoom', 'media.options', 'picture.adjust', 'picture.artisticEffect', 'selection.select', 'shape.action', 'shape.effects', 'shape.fill',
         'shape.flip', 'shape.resize', 'shape.rotate', 'slide.notes', 'smartArt.layout', 'smartArt.setNodes', 'smartArt.style', 'table.cellAlign',
-        'table.cellFill', 'table.cellMargins', 'table.options', 'transition.sound'],
+        'table.cellMargins', 'table.options', 'transition.sound'],
     },
   ],
   compares: [
@@ -150,6 +150,8 @@ function needs(params) {
   return parts.map((one) => [one, /^\s*"?([A-Za-z_]\w*)"?(\?)?\s*(:|$)/.exec(one)]).filter(([one, found]) => found && !found[2] && !words(one))
     .map(([, found]) => found[1]).filter((name, at, all) => all.indexOf(name) === at)
 }
+/** Those the office asks a value for itself where the search finds them, none of their parameters marked as wanted (src/menus/foundShows.ts). */
+const asked = { pptx: { 'table.cellFill': ['color'], 'table.borders': ['color'] } }
 /**
  * Other names people know a command by, past its ribbon's: Office's own Korean words where Craft's catalog says
  * another ("메일 병합" for its "편지 병합"), and the feature a group of commands makes up.
@@ -187,6 +189,19 @@ const inEngineMenus = {
   // A sheet's tab, right-clicked (GridCraft 0.20.0, 2026-12-14).
   xlsx: new Set(['home.deleteSheet', 'sheet.rename', 'sheet.move', 'sheet.tabColor', 'sheet.hide', 'sheet.unhide']),
 }
+/**
+ * The menus' lines run in the editor's page, and some read it before they run their command: its address, for the file
+ * a web page is made of (sheetPages.ts), its language, for the names in a workbook's Settings (sheetsMore.ts), and
+ * whether it has room beside the slides (besidePage.ts), here it has. There is none here, and one stands in for it as
+ * they are walked: without it such a line was reached by nothing.
+ */
+const standInPage = () => Object.assign(globalThis, {
+  window: {
+    location: { pathname: '/office/spreadsheets/d/walked/edit', search: '', hash: '' },
+    matchMedia: (media) => ({ media, matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+  },
+  document: { documentElement: { lang: 'en', dir: 'ltr', dataset: {}, hasAttribute: () => false, getAttribute: () => null } },
+})
 // The shared screens' code as the build finds it (vite.config.ts): the menus read the signed-in requests' module.
 const server = await createServer({ configFile: false, root, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
   // What the shared code imports is this folder's, as the build has it.
@@ -197,6 +212,8 @@ try {
   const sheets = await server.ssrLoadModule('/src/menus/sheets.ts')
   const slides = await server.ssrLoadModule('/src/menus/slides.ts')
   const equations = await server.ssrLoadModule('/src/menus/equationBar.ts')
+  // Once their modules are there, which look for a page as they come.
+  standInPage()
   // The document's mode list stands at the toolbar's end, its equation toolbar under it (useMenus.tsx).
   const engines = {
     docx: { list: docx, reach: await reachOf(word.wordMenus, [...word.wordTools, { label: 'menu.mode', shown: () => '', width: 0, lines: word.wordModes }, ...equations.equationTools]) },
@@ -227,6 +244,7 @@ try {
       // The ribbon's place in Korean, each part as Craft's catalog says it, where it says all of them.
       const parts = ribbon ? ribbon.split(' › ').map((part) => korean.get(part) ?? placesInKorean[part]) : []
       const koRibbon = parts.length && parts.every(Boolean) ? parts.join(' › ') : before?.koRibbon
+      const wanted = asked[kind]?.[command.id] ?? needs(command.params)
       const also = aka.filter(([test]) => test.test(command.id)).flatMap(([, names]) => names)
       entries[command.id] = {
         label: own?.label ?? command.label,
@@ -234,7 +252,7 @@ try {
         ...(ribbon ? { ribbon } : {}),
         ...(koRibbon ? { koRibbon } : {}),
         ...(also.length && !omitted ? { aka: also } : {}),
-        ...(omitted ? { omitted } : { reach: places, ...(unsearched ? { unsearched } : {}), ...(needs(command.params).length ? { needs: needs(command.params) } : {}) }),
+        ...(omitted ? { omitted } : { reach: places, ...(unsearched ? { unsearched } : {}), ...(wanted.length ? { needs: wanted } : {}) }),
       }
     }
     table[kind] = entries
@@ -243,7 +261,7 @@ try {
   }
   writeFileSync(out, `${JSON.stringify(table, null, 1)}\n`)
   // The engines' own shortcuts for the Keyboard shortcuts window, in step with the table.
-  writeFileSync(`${root}/src/menus/engine-keys.json`, written(engineKeysOf(table)))
+  writeEngineKeys(table)
 } finally {
   await server.close()
 }

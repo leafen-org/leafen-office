@@ -74,38 +74,71 @@ const counted = () => {
   };
 };
 
-/** The outline levels the file's paragraphs have of their own, over their styles': 9, in no outline, for a heading taken out of it. */
-async function ownLevels(bytes: Uint8Array): Promise<Map<string, number>> {
+/** What of a paragraph read as `way` says isn't its words: taken out by a suggestion, or, without them, put in by one. */
+const goneIn = (way: "now" | "before") => (way === "now" ? { file: ["del", "moveFrom"], drawn: "del" } : { file: ["ins", "moveTo"], drawn: "ins" });
+type Way = Parameters<typeof goneIn>[0];
+
+/**
+ * The outline levels the file's paragraphs have of their own, over their styles', named as they are read with their
+ * suggestions and without: 9, in no outline, for a heading taken out of it.
+ */
+async function ownLevels(bytes: Uint8Array): Promise<Record<Way, Map<string, number>>> {
   const entry = entriesOf(bytes)?.find(({ name }) => name === "word/document.xml");
   const text = entry ? new TextDecoder().decode(await partOf(bytes, entry)) : "";
-  const own = new Map<string, number>();
+  const own = { now: new Map<string, number>(), before: new Map<string, number>() };
   if (!text.includes("outlineLvl")) return own;
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-  const nameOf = counted();
-  for (const paragraph of new DOMParser().parseFromString(text, "application/xml").getElementsByTagNameNS(w, "p")) {
-    const name = nameOf([...paragraph.getElementsByTagNameNS(w, "t")].map((run) => run.textContent).join(""));
-    const properties = [...paragraph.children].find((part) => part.localName === "pPr");
-    const level = [...(properties?.children ?? [])].find((part) => part.localName === "outlineLvl")?.getAttributeNS(w, "val");
-    if (level) own.set(name, Number(level));
+  const paragraphs = [...new DOMParser().parseFromString(text, "application/xml").getElementsByTagNameNS(w, "p")];
+  const suggested = /<\w+:(?:ins|del|moveFrom|moveTo)\b/u.test(text);
+  for (const way of suggested ? ["now", "before"] as const : ["now"] as const) {
+    const [nameOf, gone] = [counted(), goneIn(way).file];
+    const goes = (run: Element, within: Element) => {
+      for (let at = run.parentElement; at && at !== within; at = at.parentElement) if (gone.includes(at.localName)) return true;
+      return false;
+    };
+    for (const paragraph of paragraphs) {
+      const runs = [...paragraph.getElementsByTagNameNS(w, "*")].filter(({ localName }) => localName === "t" || localName === "delText");
+      const left = runs.filter((run) => !goes(run, paragraph));
+      const name = nameOf((left.length ? left : runs).map((run) => run.textContent).join(""));
+      const properties = [...paragraph.children].find((part) => part.localName === "pPr");
+      const level = [...(properties?.children ?? [])].find((part) => part.localName === "outlineLvl")?.getAttributeNS(w, "val");
+      if (level) own[way].set(name, Number(level));
+    }
   }
-  return own;
+  return suggested ? own : { now: own.now, before: own.now };
 }
 
 type Heading = { at: HTMLElement; level: number; words: string };
 const noHeadings: Heading[] = [];
+/** Each heading's level, by its style and by its own. */
+type Levels = { styles: Map<string, number>; own: Record<Way, Map<string, number>> };
+const noLevels: Levels = { styles: new Map(), own: { now: new Map(), before: new Map() } };
 
-/** The headings drawn in the pages' bodies, in their order: not the headers' and footers'. */
-function headingsIn(root: HTMLElement, styles: Map<string, number>, own: Map<string, number>): Heading[] {
-  if (!styles.size && !own.size) return [];
-  const nameOf = counted();
+const plain = (words: string | null) => (words ?? "").replace(/\s+/gu, " ").trim();
+/** A paragraph without `gone` of it. */
+function without(at: HTMLElement, gone: string): HTMLElement {
+  if (!at.querySelector(gone)) return at;
+  const left = at.cloneNode(true) as HTMLElement;
+  left.querySelectorAll(gone).forEach((one) => one.remove());
+  return left;
+}
+/** The words of a paragraph drawn as the file has them: a note's number stands in those drawn alone. */
+const filed = (at: HTMLElement) => [...at.childNodes].flatMap((part) => (part instanceof Element && part.matches("ins, del") ? [...part.childNodes] : [part]))
+  .map((part) => (part instanceof Element && part.querySelector("sup") ? "" : part.textContent)).join("");
+
+/**
+ * The headings drawn in the pages' bodies, in their order: not the headers' and footers'. One a suggestion changes is
+ * named as it will read, or, read without the suggestions, as it was, never both run together; one taken out whole, as it was.
+ */
+function headingsIn(root: HTMLElement, { styles, own }: Levels): Heading[] {
+  const way = root.matches(".changes-rejected") ? "before" : "now";
+  if (!styles.size && !own[way].size) return [];
+  const [nameOf, gone, settled] = [counted(), goneIn(way).drawn, root.matches(".changes-rejected, .changes-accepted")];
   return [...root.querySelectorAll<HTMLElement>("section.docx > article p:not([data-continued])")].flatMap((at) => {
-    // A note's number stands in the words drawn and not in the file's.
-    const said = own.size ? own.get(nameOf([...at.childNodes].map((part) => (part instanceof Element && part.querySelector("sup") ? "" : part.textContent)).join(""))) : undefined;
+    const left = without(at, gone);
+    const said = own[way].size ? own[way].get(nameOf(filed(plain(left.textContent) ? left : at))) : undefined;
     const level = said !== undefined ? (said < 9 ? said : undefined) : [...at.classList].map((name) => styles.get(name)).find((one) => one !== undefined);
-    // What is only suggested isn't there where the document is read without it.
-    const shown = root.matches(".changes-rejected") && at.querySelector("ins") ? at.cloneNode(true) as HTMLElement : at;
-    if (shown !== at) shown.querySelectorAll("ins").forEach((put) => put.remove());
-    const words = shown.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+    const words = plain(left.textContent) || (settled ? "" : plain(at.textContent));
     return level === undefined || !words ? [] : [{ at, level, words }];
   });
 }
@@ -136,6 +169,8 @@ export type ReadingDoc = {
   layout: Line;
   marks: Line;
   zoom: Line[];
+  /** Its pages are laid out as printed, their headers and footers with them. */
+  laidOut: boolean;
   /** View › Comments' ways of showing the file's suggestions and comments beside the pages (ReadingMargin.tsx). */
   comments: Line[];
   /** What is drawn in the stage beside the document read. */
@@ -149,7 +184,7 @@ export function useReadingDoc({ on, bytes, plain = false }: { on: boolean; bytes
   const [marks, setMarks] = useState(kept.marks ?? false);
   // 100, or the page as wide as the room: a document read opens at 100%.
   const [zoom, setZoom] = useState<number | "fit">(100);
-  const [levels, setLevels] = useState<{ styles: Map<string, number>; own: Map<string, number> } | null>(null);
+  const [levels, setLevels] = useState<Levels | null>(null);
   // None said before the pages are drawn and their headings read: a large document's take a while.
   const [listed, setHeadings] = useState<Heading[] | null>(null);
   const headings = listed ?? noHeadings;
@@ -189,13 +224,14 @@ export function useReadingDoc({ on, bytes, plain = false }: { on: boolean; bytes
   }, [on]);
   useEffect(() => {
     const file = bytes();
-    if (on && file) void Promise.all([headingStyles(file), ownLevels(file)]).then(([styles, own]) => setLevels({ styles, own }), () => setLevels({ styles: new Map(), own: new Map() }));
+    if (!on || !file) return;
+    void Promise.all([headingStyles(file), ownLevels(file)]).then(([styles, own]) => setLevels({ styles, own }), () => setLevels(noLevels));
   }, [on, bytes]);
   // The headings, once the pages are drawn and again as they are drawn anew.
   useEffect(() => {
     const root = drawn;
     if (!root || !levels) return;
-    const read = () => setHeadings(headingsIn(root, levels.styles, levels.own));
+    const read = () => setHeadings(headingsIn(root, levels));
     const again = new MutationObserver(() => root.querySelector("section.docx") && read());
     again.observe(root, { childList: true });
     read();
@@ -290,5 +326,5 @@ export function useReadingDoc({ on, bytes, plain = false }: { on: boolean; bytes
   const node = on && stage
     ? <>{createPortal(<OutlinePane shown={outlined} headings={listed ?? undefined} current={current} onGo={go} onToggle={toggleOutline} />, stage)}{margin.node}</>
     : null;
-  return { ...lines, comments: margin.lines, node };
+  return { ...lines, laidOut: printLayout, comments: margin.lines, node };
 }

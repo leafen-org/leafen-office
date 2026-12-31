@@ -337,10 +337,10 @@ index 0000000..8d0af12
 +    }
 +}
 diff --git a/crates/ui-egui/src/canvas/tests.rs b/crates/ui-egui/src/canvas/tests.rs
-index 606c551..31ee3f0 100644
+index c22d486..ccb1b54 100644
 --- a/crates/ui-egui/src/canvas/tests.rs
 +++ b/crates/ui-egui/src/canvas/tests.rs
-@@ -1538,10 +1538,11 @@ fn composition_font(t: &egui::epaint::TextShape) -> Option<egui::FontId> {
+@@ -2200,10 +2200,11 @@ fn composition_font(t: &egui::epaint::TextShape) -> Option<egui::FontId> {
      t.galley.job.sections.first().map(|s| s.format.font_id.clone())
  }
  
@@ -356,7 +356,7 @@ index 606c551..31ee3f0 100644
  #[test]
  fn a_cjk_composition_uses_the_cjk_ui_font() {
      let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
-@@ -1557,6 +1558,10 @@ fn a_cjk_composition_uses_the_cjk_ui_font() {
+@@ -2219,6 +2220,10 @@ fn a_cjk_composition_uses_the_cjk_ui_font() {
          h.app_frame();
      }
      assert_eq!(h.state().canvas.ime_preedit, "にほん");
@@ -367,7 +367,7 @@ index 606c551..31ee3f0 100644
      let drawn = drawn_composition(&h, "にほん").expect("the composition is drawn");
      let row = drawn.galley.rows.first().expect("a row");
      assert_eq!(row.glyphs.len(), 3, "one glyph per composed kana");
-@@ -1574,7 +1579,9 @@ fn a_cjk_composition_uses_the_cjk_ui_font() {
+@@ -2236,7 +2241,9 @@ fn a_cjk_composition_uses_the_cjk_ui_font() {
  
  /// The composition is drawn in the font and size of the text it goes into, as Word draws it, its
  /// first baseline on the line's. It was drawn in the interface font at 0.8 of the line's height,
@@ -378,7 +378,7 @@ index 606c551..31ee3f0 100644
  #[test]
  fn the_composition_takes_the_documents_font_and_size() {
      let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
-@@ -1588,21 +1595,15 @@ fn the_composition_takes_the_documents_font_and_size() {
+@@ -2250,21 +2257,15 @@ fn the_composition_takes_the_documents_font_and_size() {
      assert_eq!(run.size, 20.0, "the size of the text before the caret");
      let caret = layout.caret(&h.state().session.sel.focus).expect("a caret");
      assert!(base > caret.top && base < caret.top + caret.height, "the baseline lies within the caret: {base} in {caret:?}");

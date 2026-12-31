@@ -9,11 +9,13 @@ import type { CheckFileInfo, PutRelativeFileResponse } from "./wopiWire.generate
 import { apiAnswered } from "@leafen/shared-web/apiAnswered";
 import { randomUUID } from "@leafen/shared-web/browserCrypto";
 import { fileComing } from "@leafen/shared-web/filesComing";
+import { fetchAskingAgain } from "@leafen/shared-web/serverBusy";
 import { lookAtServerStandingNow } from "@leafen/shared-web/serverStanding";
 import { fetchSignedIn } from "@leafen/shared-web/signedInRequests";
 import { sentByWorkerToo } from "./lastWords";
 import { refusalOf, Refusal } from "./refusals";
 import { saveNames } from "./saveNames";
+import type { ToAsk } from "./savesAsked";
 import { officeJson } from "./shownNames";
 
 /** A file opened to edit: as the drive opened it, or as this device has it where the drive can't be reached, with no token to run out. */
@@ -38,8 +40,8 @@ export function utf7(text: string): string {
   });
 }
 
-/** A copy saved beside the file: its name, and how the editor reaches it. */
-export type Copy = PutRelativeFileResponse;
+/** A copy saved beside the file: its name, how the editor reaches it, and the version what was saved is there. */
+export type Copy = PutRelativeFileResponse & { version: string };
 
 /** The drive couldn't be reached: no network, no server behind what answered, or something else answering in its place (fromDrive). */
 export class Unreached extends Refusal {
@@ -161,6 +163,8 @@ export type Content = {
   locale?: string;
   /** Saves of pages before this one that it has in it and the drive may have taken unheard, one of them the file's newest version then (saveNames.ts). */
   unheard?: string[];
+  /** What it would lose of the file that the person is still to be asked about, left on this device before they were. */
+  asks?: ToAsk;
 };
 
 /**
@@ -191,15 +195,24 @@ export const fileOf = (wopiSrc: string) => decodeURIComponent(/\/files\/([^/?]+)
 const names = new Map<string, string>();
 export const nameOf = (fileId: string) => names.get(fileId) ?? "";
 
-/** What a save puts in the file: its whole content, and the version it was made over ("" for none). */
-export type Unsent = { bytes: Uint8Array; over: string; byItself: boolean; locale?: string; unheard?: string[] };
+/**
+ * What a save puts in the file: its whole content, and the version it was made over ("" for none). `asks`: what its
+ * person is to be asked about before it goes over the file, null for nothing, none where it wasn't looked at.
+ */
+export type Unsent = { bytes: Uint8Array; over: string; byItself: boolean; locale?: string; unheard?: string[]; asks?: ToAsk | null };
 /**
  * What keeps a save on the device until the drive has it (leftSaves.ts): `send` sends it by the name it is kept under;
  * `goesOn` says whether the browser keeps it going past the page, so that it is sent at once.
  */
 export type KeepWhileSent = (fileId: string, lock: string, save: Unsent, name: string, send: () => Promise<Response>, goesOn: boolean) => Promise<Response>;
 
+/** How often a file is asked for of the window that has it: one that saves just then has it back before it is locked here. */
+const asksMost = 5;
+
 const localeHeader = (locale: string | undefined): Record<string, string> => (locale === undefined ? {} : { "X-Leafen-Locale": locale });
+
+/** Asks the host, and again while the drive's file is held by another write and nothing of it was done (shared-web serverBusy.ts). */
+const ask = (url: string, init?: RequestInit) => fetchAskingAgain(() => fetch(url, init), init?.signal);
 
 /** The host's operations on one opened file. */
 export function host(opened: Opened) {
@@ -211,7 +224,7 @@ export function host(opened: Opened) {
     if (response.status === 503) lookAtServerStandingNow();
     return response;
   };
-  const write = async (url: string, init: RequestInit) => answered(await reached(fetch(url, init), "host"));
+  const write = async (url: string, init: RequestInit) => answered(await reached(ask(url, init), "host"));
   const post = (override: string, more: Record<string, string> = {}, leaving = false): Promise<Response> => {
     const after = override === "UNLOCK" ? onItsWay.get(lockAt(more["X-WOPI-Lock"])) : undefined;
     const headers: Record<string, string> = { "X-WOPI-Override": override, ...more, ...(after ? { "X-Leafen-After-Save": after } : {}) };
@@ -231,8 +244,8 @@ export function host(opened: Opened) {
         .finally(() => onItsWay.get(turn) === name && onItsWay.delete(turn));
     };
     const small = init.body.size <= goesOnAfterLeaving;
-    const send = () =>
-      small ? put(true).catch((error: unknown) => (error instanceof TypeError ? put(false) : Promise.reject(error))) : put(false);
+    const send = () => fetchAskingAgain(() =>
+      small ? put(true).catch((error: unknown) => (error instanceof TypeError ? put(false) : Promise.reject(error))) : put(false));
     return answered(await reached(unsent ? unsent.keep(fileOf(opened.wopiSrc), lock, unsent, name, send, small) : send(), "host"));
   };
   /** Lets go of the lock; `leaving` as the page goes, its openings of the file over with it. */
@@ -244,14 +257,14 @@ export function host(opened: Opened) {
     /** The drive's file this reaches. */
     id: fileOf(opened.wopiSrc),
     info: async (): Promise<FileInfo> => {
-      const response = await reached(fetch(at()), "host");
+      const response = await reached(ask(at()), "host");
       if (!response.ok) throw await refusalOf(response, "the file couldn't be looked at");
       const info = await officeJson<FileInfo>(response);
       if (info.BaseFileName) names.set(fileOf(opened.wopiSrc), info.BaseFileName);
       return info;
     },
     content: async (): Promise<Content> => {
-      const response = await reached(fetch(at("/contents")), "host");
+      const response = await reached(ask(at("/contents")), "host");
       if (!response.ok) throw await refusalOf(response, "the file couldn't be read");
       const locale = response.headers.get("X-Leafen-Locale") ?? undefined;
       return { version: response.headers.get("X-WOPI-ItemVersion") ?? "", bytes: await fileComing(operations.id, response), locale };
@@ -273,8 +286,35 @@ export function host(opened: Opened) {
     },
     refresh: (lock: string) => post("REFRESH_LOCK", { "X-WOPI-Lock": lock }),
     unlock,
-    /** Takes the file back from another of the person's own windows or devices; false where someone else has it. */
+    /** Leaves the lock held as it is, to whoever opens the file by that name next: it isn't let go of as this page is left. */
+    handOn: (lock: string): void => void locks.delete(lockAt(lock)),
+    /** Has another of the person's own windows or devices let go of the file, for an outside editor, which locks it by a name of its own; false where someone else has it. */
     letGo: async (): Promise<boolean> => (await post("LEAFEN_LET_GO")).ok,
+    /**
+     * Takes the file from another of the person's own windows or devices, for this page as it is opened again to edit it, by
+     * the name it locks the file by and at once: only let go of, and locked a second or two later as the page had come
+     * again, it went back to the other window by whatever that saved meanwhile, and was only read here. The lock isn't let go
+     * of as this page is left: one closed before it came again leaves a lock that lapses, and that the person takes from any
+     * other window. False where someone else has the file.
+     */
+    takeHere: async (lock: string): Promise<boolean> => {
+      for (let asks = 0; asks < asksMost && (await post("LEAFEN_LET_GO")).ok; asks += 1) {
+        if (!(await operations.lock(lock))) continue;
+        operations.handOn(lock);
+        return true;
+      }
+      return false;
+    },
+    /**
+     * The file's version that has in it what the person's save of that name wrote: the one it made, or a later save of the
+     * same opening (saveNames.ts); null for none.
+     */
+    savedIn: async (name: string): Promise<string | null> => {
+      const response = await post("LEAFEN_SAVED_IN", { "X-Leafen-Save": name });
+      // A drive that knows no such question answers 501: it has none it can tell of.
+      if (response.status >= 500 && response.status !== 501) throw await refusalOf(response, "the file couldn't be asked about");
+      return (response.ok && response.headers.get("X-WOPI-ItemVersion")) || null;
+    },
     /**
      * Saves new content under the lock: the file's new version, or with
      * `byItself` — the editor saving on its own — the one such saves of a
@@ -291,7 +331,7 @@ export function host(opened: Opened) {
         ...(byItself ? { "X-Leafen-Autosave": "1" } : {}), ...(from?.version ? { "X-Leafen-Over": from.version } : {}),
         ...(from?.unheard?.length ? { "X-Leafen-Unheard": from.unheard.join(",") } : {}), ...localeHeader(locale),
       };
-      const unsent = keep && { bytes, over: from?.version ?? "", byItself, locale, unheard: from?.unheard, keep };
+      const unsent = keep && { bytes, over: from?.version ?? "", byItself, locale, unheard: from?.unheard, asks: null, keep };
       const difference = from?.version && !from.changed ? differenceOf(from.bytes, bytes) : null;
       let response = difference && from
         ? await put(lock, named(), { method: "POST", headers: { ...headers, "X-Leafen-Difference-From": from.version }, body: difference }, unsent)
@@ -321,7 +361,7 @@ export function host(opened: Opened) {
         body: new Blob([bytes as BlobPart]),
       });
       if (!response.ok) throw await refusalOf(response, "the copy couldn't be saved");
-      return await officeJson<Copy>(response);
+      return { ...await officeJson<PutRelativeFileResponse>(response), version: response.headers.get("X-WOPI-ItemVersion") ?? "" };
     },
   };
   return operations;

@@ -9,7 +9,7 @@
 // it doesn't keep the keys, or the next space pressed it again and the words after it were lost. One come to by the keys keeps them.
 
 import { flushSync } from "react-dom";
-import { typedAheadIn } from "@leafen/shared-web/typedOnTheWay";
+import { letTypingGo, typedAheadIn } from "@leafen/shared-web/typedOnTheWay";
 
 /** The windows: nothing behind one is used. A still copy playing its way out (motion.ts) is none, nor a drive's frame while the page is dimmed for its dialog to come (DriveDialog.tsx). */
 const windows = ".scrim:not(.leaving), .versions-page, .drive-wait, .drive-frame:not([hidden]):not([data-waiting])";
@@ -63,8 +63,10 @@ function documentIn(stage: HTMLElement): HTMLElement | null {
   // What is typed before it can take the keys is kept in a field beside it, which has them till then (keptKeys.ts).
   const kept = stage.querySelector<HTMLElement>(":scope > .typed-ahead");
   if (kept) return kept;
-  if (last?.isConnected && stage.contains(last) && !last.closest(besideDocument)) return last;
-  return stage.querySelector<HTMLElement>(".studio-stage:not([hidden]) iframe, canvas:not([hidden])");
+  if (last?.isConnected && stage.contains(last) && !last.closest(besideDocument) && !(last instanceof HTMLCanvasElement)) return last;
+  const drawn = stage.querySelector<HTMLElement>(".studio-stage:not([hidden]) iframe, canvas:not([hidden])");
+  // The spreadsheet has its box for letters whatever is chosen in it: on its canvas an input method makes none, and the first typed at once was parted.
+  return (drawn?.id === "gridcraft_canvas" && drawn.parentElement?.querySelector<HTMLElement>(":scope > input:not([type=file])")) || drawn;
 }
 
 /**
@@ -112,6 +114,12 @@ function settle(went: boolean): void {
   if (asking) keysBackTo(asking);
   else if (document.querySelector(".office-stage")) keysToDocument();
   else keysBackTo(there(last));
+}
+
+/** Has the keys go on in the page after a box couldn't be drawn (shared-web boxFault.tsx): what was typed for it has no place, and none waits for it. */
+export function keysAfterFault(): void {
+  letTypingGo();
+  settle(true);
 }
 
 /** Watches the page for what comes over it and goes. */

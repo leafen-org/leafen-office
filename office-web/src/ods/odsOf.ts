@@ -7,12 +7,13 @@
 // shapes, conditional formatting, data validation, pivot tables, sparklines,
 // tables' looks, and formulas with no OpenFormula form, kept as their values
 // — is counted, for the person to be told.
+import type { Numbered } from "../numberedFormats";
 import { bookOf, type Book, type Left } from "./xlsxBook";
 import { stylesFor, fontProperties } from "./odsLooks";
 import { openFormulaOf } from "./odsFormula";
 import { filterAddress, namedExpressions, tableOf } from "./odsSheet";
 import { escaped } from "./odsText";
-import { zipOf } from "./odsZip";
+import { zipOf } from "@leafen/shared-web/zipParts";
 import { partsOf } from "./xlsxParts";
 
 export type { Left };
@@ -62,10 +63,10 @@ function settingsOf(book: Book): string {
     `</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>`;
 }
 
-/** The ODS made of a workbook's bytes, and what it leaves out; null where the bytes aren't a workbook read here. */
-export async function odsOf(bytes: Uint8Array): Promise<{ bytes: Uint8Array; left: Left } | null> {
+/** The ODS made of a workbook's bytes, and what it leaves out; null where the bytes aren't a workbook read here. The formats it names by a number alone go as `numbered` says. */
+export async function odsOf(bytes: Uint8Array, numbered?: Numbered): Promise<{ bytes: Uint8Array; left: Left } | null> {
   const parts = partsOf(bytes);
-  const book = parts ? await bookOf(parts) : null;
+  const book = parts ? await bookOf(parts, numbered) : null;
   if (!book) return null;
   const styles = stylesFor(book.looks.looks, book.looks.base);
   const names = carriedNames(book);

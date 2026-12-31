@@ -6,11 +6,13 @@ import type { DrawUnseen, PastMark, Pastes } from "./engine";
 let pastes: Pastes | undefined;
 let unseen: DrawUnseen | undefined;
 let past: PastMark | undefined;
+let toldTyped: () => void = () => undefined;
 /** The engine open now has them so. */
 export const pastesOf = (control: { pastes?: Pastes; drawUnseen?: DrawUnseen; pastMark?: PastMark } | null): void => {
   pastes = control?.pastes;
   unseen = control?.drawUnseen;
   past = control?.pastMark;
+  pastes?.typedTo?.(toldTyped);
 };
 
 /**
@@ -37,6 +39,8 @@ export const giveBack = (target: EventTarget | null | undefined, key: KeyboardEv
   }
 };
 export const givenBack = (event: Event): boolean => back.has(event);
+/** Has the words the page is about to write in an engine's box wait as those typed there do: of its own the browser tells no `beforeinput`. */
+export const writtenIn = (box: EventTarget): void => void box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "", bubbles: true, cancelable: true }));
 /** Does `act` in the turn of an event that waits; false where it doesn't wait. */
 export const inItsTurn = (event: Event, act: () => void): boolean => {
   if (!pastes?.holds(event)) return false;
@@ -53,6 +57,13 @@ export const pastMark = <T>(making: Promise<T>, made: (answer: T) => Parameters<
 
 /** Whether anything waits. */
 export const held = (): boolean => pastes?.waiting() ?? false;
+/** What waits as it was typed, in its order: words, a key as it was pressed, null for anything else. */
+export const heldTyped = (): (string | KeyboardEvent | null)[] => pastes?.typed?.() ?? [];
+/** Has `tell` told of each that comes to wait, instead of who was: of an engine open now, or the next. */
+export const heldTypedTo = (tell: () => void): void => {
+  toldTyped = tell;
+  pastes?.typedTo?.(tell);
+};
 /** Till the engine has been given all that waited. */
 export const settled = (): Promise<void> => pastes?.settled() ?? Promise.resolve();
 /** When the document was last given any of it, or a paste: it has changed then, whether the engine has said so or not. */

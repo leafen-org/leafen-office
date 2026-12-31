@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "@leafen/shared-web/authWire.generated";
-import { EarlyAccess } from "@leafen/shared-web/earlyAccess";
+import { Boxes, BoxFaultSaid } from "@leafen/shared-web/boxFault";
 import { madeNew } from "@leafen/shared-web/madeNew";
 import { isSomeoneElses } from "@leafen/shared-web/someoneElses";
 import { agentConnectFromHere, showsAgentConnectLine } from "@leafen/shared-web/agentConnect";
@@ -75,10 +75,9 @@ function keyTime(file: OfficeFile, order: Order): string | undefined {
   return file.modifiedTime;
 }
 
-/** The time shown with a file: the order's, else when it last changed. */
-function timeOf(file: OfficeFile, order: Order): string | undefined {
-  return keyTime(file, order) ?? file.modifiedTime;
-}
+/** The time shown with a file: the order's, or that there is none, as where the file stands in the list says. */
+const saidTime = (file: OfficeFile, order: Order, language: string): string =>
+  order === "viewedByMeTime desc" && !file.viewedByMeTime ? t("home.notOpened") : shownTime(keyTime(file, order), language);
 
 export function Home({ kind, session, language }: { kind: HomeKind; session: Session; language: string }) {
   const info = kindInfo[kind];
@@ -275,7 +274,6 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
             <span className={`kind-mark kind-${kind}`} aria-hidden>{info.mark}</span>
             <span className="home-title">{t(info.title)}</span>
           </a>
-          <EarlyAccess service="office" />
         </div>
         <form
           className="home-search"
@@ -384,7 +382,7 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
                 grid ? (
                   <div key={file.id} data-file={file.id} className={`card${menu?.of === file.id ? " picked" : ""}`} role="link" tabIndex={0} onClick={() => open(file)} onKeyDown={(event) => event.key === "Enter" && open(file)}>
                     <div className={`card-page${kind === "presentation" ? " wide" : kind === "spreadsheets" ? "" : " tall"}`}>
-                      <PagePicture id={file.id} link={file.thumbnailLink} />
+                      <PagePicture id={file.id} link={file.thumbnailLink} kind={kind} />
                     </div>
                     <div className="card-name" title={file.name}>{file.name}</div>
                     <div className="card-foot">
@@ -392,7 +390,7 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
                       {file.shared && <span className="card-shared" title={t("home.shared")}><PeopleIcon size={16} /></span>}
                       <span className="card-time">
                         {order === "viewedByMeTime desc" && file.viewedByMeTime && periodOf(file.viewedByMeTime) === "home.period.today" && <span className="card-opened">{t("home.lastOpened")}</span>}
-                        <span>{shownTime(timeOf(file, order), language)}</span>
+                        <span>{saidTime(file, order, language)}</span>
                       </span>
                       <button className="round small" aria-label={labelled(t("home.more"), file.name)} onClick={(event) => (event.stopPropagation(), fileMenu(file, event.currentTarget))}>
                         <MoreVerticalIcon />
@@ -407,7 +405,7 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
                       {file.shared && <span className="card-shared" title={t("home.shared")}><PeopleIcon size={16} /></span>}
                     </span>
                     <span>{ownerOf(file)}</span>
-                    <span>{shownTime(timeOf(file, order), language)}</span>
+                    <span>{saidTime(file, order, language)}</span>
                     <button className="round small" aria-label={labelled(t("home.more"), file.name)} onClick={(event) => (event.stopPropagation(), fileMenu(file, event.currentTarget))}>
                       <MoreVerticalIcon />
                     </button>
@@ -434,6 +432,8 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
           </div>
         </div>
       )}
+      {/* Each apart (shared-web boxFault.tsx): one that can't be drawn goes alone. */}
+      <Boxes>
       {picking && (
         <OpenFile kind={kind} language={language} onClose={() => setPicking(false)}
           onOpen={(file) => going.go(openAddress(file) ?? editorAddress(kind, file.id))} onUpload={not.files ? undefined : (files) => (setPicking(false), void drop(files))} />
@@ -456,6 +456,8 @@ export function Home({ kind, session, language }: { kind: HomeKind; session: Ses
         />
       )}
       {trashing && <TrashDialog file={trashing} onClose={() => (setTrashing(null), menuFrom.current?.focus())} onDone={() => (setTrashing(null), take(trashing))} />}
+      </Boxes>
+      <BoxFaultSaid part="Office" className="toast" />
       {toast && (
         <div className="toast" role="status">
           {toast.text}

@@ -10,7 +10,6 @@
 // of sight (readingPrint.tsx), and a deck plays as a slideshow from what draws
 // it (readingShow.ts).
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { copyText } from "@leafen/shared-web/copyText";
 import type { HangulHeld } from "@leafen/shared-web/hangulShut";
 import type { Kind } from "../engine";
 
@@ -41,11 +40,11 @@ import { findInRead, ReadingFindReplace, stopFinding } from "./readingFind";
 import { findInText, stopTextFinding } from "./readingTextFind";
 import { usePrintHeld } from "../printHeld";
 import type { Kept, Look } from "../readingPrint";
-import type { Started } from "../SlideshowButton";
+import type { Started } from "../showKeys";
 import { playDeck, slideShown } from "../readingShow";
 import { useReadingDeck, type ReadingDeck } from "../ReadingDeck";
 import { useReadingDoc, type ReadingDoc } from "../ReadingDoc";
-import { ReadingSheetPanel, readingSheetLines, type SheetPanel } from "./readingSheet";
+import { copyRead, ReadingSheetPanel, readingSheetLines, type SheetPanel } from "./readingSheet";
 import { countHangul } from "./hangulCount";
 import { onPhone } from "../wopi";
 import { toastFor } from "../motion";
@@ -109,7 +108,7 @@ const sizes = [50, 75, 90, 100, 125, 150, 200];
  * file its editor may let go of. One who may only comment on it (`comments`) has the comment beside them, on a deck after
  * picking, and 'Comment only'.
  */
-const readingTools = (taken: boolean, editor: boolean, lock: ReactNode, comments: "xlsx" | "pptx" | null, zooms: Line[] = zoomLines): Tool[] => [
+const readingTools = (taken: boolean, editor: boolean, lock: ReactNode, comments: "xlsx" | "pptx" | null, deck: boolean, zooms: Line[] = zoomLines): Tool[] => [
   { icon: "search", label: "menu.searchMenus", keys: "Alt+/", do: (doing) => doing.search() },
   { icon: "print", label: "menu.print", keys: "Mod+P", do: ({ asPdf }) => asPdf("print"), off: () => !taken },
   ...(comments === "xlsx" ? [commentTool] : []),
@@ -117,7 +116,7 @@ const readingTools = (taken: boolean, editor: boolean, lock: ReactNode, comments
   { shown: (here) => (here.view.fit ? t("view.fit") : `${typeof here.view.zoom === "number" ? here.view.zoom : 100}%`), label: "view.zoom", width: 75, fitted: true, lines: zooms },
   ...(comments === "pptx" ? [selectTool, commentTool] : []),
   // One who may only read it, or comment on it, asks for edit access by it; an editor reading it here is only told.
-  lock ? { lock } : { told: comments ? "editor.commentOnly" : "editor.readOnly", ...(comments ? { comments: true } : {}), ask: editor ? undefined : ({ page }) => page.askAccess?.() },
+  lock ? { lock } : { told: comments ? "editor.commentOnly" : "editor.readOnly", ...(comments ? { comments: true } : {}), ...(deck ? { deck } : {}), ask: editor ? undefined : ({ page }) => page.askAccess?.() },
 ];
 
 /** File › Download's formats, the editors' (word.ts, sheets.ts, slides.ts) bar the engine's own export window: the file as it is, or one the engine makes. */
@@ -171,7 +170,7 @@ function readingMenus(kind: Read, taken: boolean, editor: boolean, held: HangulH
   // A Hangul file read has no editor to make another format of it: the file as it is.
   const downloads = kind === "hwp" ? [{ label: hwpx ? "format.hwpx" : "format.hwp", do: ({ page }) => page.download() } as Line] : formats(kept)[kind];
   const helpMenu = helpMenuOf(helps[kind], kind === "xlsx" ? [{ label: "help.functions", do: functions }] : []);
-  const copy: Line = { label: "menu.copy", do: () => void copyText(window.getSelection()?.toString() ?? ""), keys: "Mod+C", off: () => !taken };
+  const copy: Line = { label: "menu.copy", do: copyRead, keys: "Mod+C", off: () => !taken };
   // A document's and a deck's, as their originals' viewers: greyed with nothing picked. A sheet always has a cell picked.
   const copyPicked: Line = { ...copy, off: () => !taken || held?.copying || !window.getSelection()?.toString() };
   // A document's viewer has no Approvals, Language or Page setup; nor have the others' Approvals.
@@ -416,7 +415,7 @@ export function useReadingMenus({ kind, page: filePage, reading, taken, held = n
   }, [kind, taken, editor, held, master, grid, notes, strip, deckZoom, outline, layout, marks, docZoom, comments, sheet, hwpx, bytes, keep, functions, mode, mayComment]);
   const toolBar = useMemo(() => {
     const comments = mayComment === true && !editor && (kind === "xlsx" || kind === "pptx") ? kind : null;
-    const tools = readingTools(taken, editor, lock, comments, kind === "pptx" ? deckZoomTools : undefined);
+    const tools = readingTools(taken, editor, lock, comments, kind === "pptx", kind === "pptx" ? deckZoomTools : undefined);
     return kind === "pptx" && (mode === "commenting" || mode === "viewing") ? deckModeTools(mode, tools) : tools;
   }, [kind, mode, taken, editor, lock, mayComment, deckZoomTools]);
   const here: Here = useMemo(() => ({ ...nowhere, view: { ...nowhere.view, zoom: zoom === "fit" ? undefined : zoom, fit: zoom === "fit" ? "window" : "" } }), [zoom]);
@@ -464,7 +463,7 @@ export function useReadingMenus({ kind, page: filePage, reading, taken, held = n
         {finding && kind === "xlsx" && (
           <FindBox kind={kind} find={findText} again={sheetsShown} onMore={() => (stopFinding(), setFinding(false), setReplacing(true))} onClose={() => (stopFinding(), setFinding(false))} />
         )}
-        {finding && kind !== "xlsx" && <FindBox kind={kind === "hwp" ? "docx" : kind} find={findText} onClose={() => (stopTextFinding(), setFinding(false))} />}
+        {finding && kind !== "xlsx" && <FindBox kind={kind === "hwp" ? "docx" : kind} find={findText} again={doc.laidOut} onClose={() => (stopTextFinding(), setFinding(false))} />}
         {replacing && <ReadingFindReplace onClose={() => setReplacing(false)} />}
         {functionList !== undefined && <FunctionList functions={functionList} onClose={() => setFunctionList(undefined)} />}
         {docTool === "review" && kind === "docx" && <ReadingReview onClose={() => setDocTool(null)} />}

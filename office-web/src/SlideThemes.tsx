@@ -10,6 +10,7 @@ import { ToolMark } from "./menus/icons";
 import { deckTheme, sameTheme, themeBytes, themesOffered, themeTypes, type DeckTheme } from "./menus/slideTheme";
 import { themeCalled } from "./menus/themeNames";
 import { OpenFile } from "./OpenFile";
+import { takenByEngine } from "./packages";
 import { PanelHead } from "./PanelParts";
 import { Said, saidOf } from "./refusals";
 import "./sheet-panels.css";
@@ -42,7 +43,7 @@ export function SlideThemes({ engine, seen, ran, onClose }: { engine: Engine; se
   const take = (name: string, file: () => Promise<Blob>) => {
     setImporting(false);
     put(async () => {
-      const bytes = await themeBytes(new Uint8Array(await (await file()).arrayBuffer()));
+      const bytes = await takenByEngine("pptx", await themeBytes(new Uint8Array(await (await file()).arrayBuffer())));
       // The engine says no more than that it isn't one: a file it couldn't read is told of in the screen's words.
       return engine("design.browseTheme", { name, data: await base64Of(new Blob([bytes as BlobPart])) }).catch(() => Promise.reject(new Said(t("theme.notOne", { name }))));
     });

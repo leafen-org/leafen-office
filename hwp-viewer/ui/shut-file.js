@@ -6,7 +6,6 @@
 // What the studio makes of it in a format no password shuts is said to be
 // without it before it goes (left-open.js).
 import { hasKeys, whenGivenKeys } from "./frame-keys.js";
-import { quietPreview } from "./shut-preview.js";
 
 /** The least rhwp shuts a file by, as Hancom Office's own least: one opened by less is read. */
 const LEAST = 5;
@@ -76,8 +75,7 @@ export async function shutAgain(editor, format, password) {
   for (let tries = 0; ; tries += 1) {
     const { documentEpoch, changeSeq } = await editor.getSaveProtectionState();
     try {
-      const made = await editor.exportPasswordProtectedDocument({ schemaVersion: 1, format, password, expectedDocumentEpoch: documentEpoch, expectedChangeSeq: changeSeq });
-      return await quietPreview(made.bytes);
+      return (await editor.exportPasswordProtectedDocument({ schemaVersion: 1, format, password, expectedDocumentEpoch: documentEpoch, expectedChangeSeq: changeSeq })).bytes;
     } catch (error) {
       if (tries >= 9 || error?.code !== "STALE_SAVE_REVISION") throw error;
     }

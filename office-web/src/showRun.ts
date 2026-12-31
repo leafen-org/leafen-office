@@ -20,8 +20,11 @@ type Slide = { hidden?: boolean };
 type Animation = { start?: string; trigger?: unknown };
 const slidesOf = async (control: ShowControl): Promise<Slide[]> => ((await control.execute("document.inspect")) as { slides?: Slide[] }).slides ?? [];
 
-/** Starts the show again from the first slide it has, where it is `still` wanted once that is known. Answers whether it did. */
-export async function showAgain(control: ShowControl, still: () => boolean): Promise<boolean> {
+/**
+ * Starts the show from the first slide it has, one hidden in the file passed over — the first of all where every one is —,
+ * where it is `still` wanted once that is known. Answers whether it did.
+ */
+export async function showFromFirst(control: ShowControl, still: () => boolean = () => true): Promise<boolean> {
   const from = Math.max(0, (await slidesOf(control)).findIndex((one) => !one.hidden));
   if (!still()) return false;
   await control.execute("show.start", { from });

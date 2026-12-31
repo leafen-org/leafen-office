@@ -77,7 +77,7 @@ function paneFrom(seen: Seen): number {
  * file, a reply's to a comment say, which Enter sends, or a press in the pane; pressed on the file, the words stay there
  * unsent. Answers how to stop.
  */
-export function watchCardDraft(control: { uiInspect: () => Promise<unknown> }, kind: Kind): () => void {
+export function watchCardDraft(control: { uiInspect: () => Promise<unknown>; onBar?: (event: MouseEvent) => boolean }, kind: Kind): () => void {
   const who = {}, cards = kind === "docx";
   let turn = 0, pane = Infinity;
   const typed = async () => {
@@ -90,7 +90,8 @@ export function watchCardDraft(control: { uiInspect: () => Promise<unknown> }, k
     if (field instanceof HTMLInputElement && field.matches(".office-stage > input") && field.getBoundingClientRect().x > pane) holds(true);
   };
   const done = () => (turn++, holds(false));
-  const press = ({ clientX }: PointerEvent) => (cards || clientX > pane) && done();
+  // Scrolled by its bar, what is written in it is held still.
+  const press = (event: PointerEvent) => (cards ? !control.onBar?.(event) : event.clientX > pane) && done();
   const key = (event: KeyboardEvent) => {
     // Written in a card of the page's own (EditorMargin.tsx), it is none of the engine's.
     if (event.target instanceof Element && event.target.closest(".editor-margin")) return;

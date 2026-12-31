@@ -2,10 +2,8 @@
 // how the file is kept (FileStatus), Version history, Share and the account.
 // Move and Share open the drive's dialogs for the file over the page
 // (DriveDialog); Version history the editor's own (VersionHistory). No format
-// mark: an Office file is the format here, with no other beside it. The
-// office's early access is said once, by its first card (shared-web
-// earlyAccess.tsx), not beside the name. The name is changed where it stands,
-// and the editor's menu bar is under it. Someone who may only read or comment
+// mark: an Office file is the format here, with no other beside it. The name is
+// changed where it stands, and the editor's menu bar is under it. Someone who may only read or comment
 // has a head for them: a shortcut of their own in place of Move, and of a
 // document what the drive knows of the file and asking for access to edit where
 // the history is; of a workbook or a presentation the history's clock greyed,
@@ -18,8 +16,8 @@ import { DriveNotice } from "./driveDone";
 import { keepDriveFrame } from "./driveFrame";
 import { CommentIcon, HistoryIcon, InfoIcon, MoveIcon, ShortcutIcon, StarIcon } from "@leafen/shared-web/icons";
 import type { Session } from "@leafen/shared-web/authWire.generated";
+import { Boxes } from "@leafen/shared-web/boxFault";
 import { shownFileName } from "@leafen/shared-web/fileNames";
-import { EarlyAccess } from "@leafen/shared-web/earlyAccess";
 import { AccessRequest } from "./AccessRequest";
 import { AccountMenu, type Leaving } from "./AccountMenu";
 import { rename } from "./api";
@@ -28,7 +26,9 @@ import { entered } from "./entered";
 import { useFileComments } from "./fileComments";
 import { FileStatus, type FileState } from "./FileStatus";
 import { GoingTo, useGoing } from "./going";
-import { SlideshowButton, type Started } from "./SlideshowButton";
+import { HeldMark } from "./HeldMark";
+import type { Started } from "./showKeys";
+import { SlideshowButton } from "./SlideshowButton";
 import "./head.css";
 import { formatNumber, t } from "./i18n";
 import { noted } from "./joined";
@@ -101,13 +101,15 @@ function useBegun(fileId: string, state: FileState | null, name: string): "" | "
 }
 
 export function EditorHead({ fileId, name, format, facts, state, failing, session, leaving, menus, naming, onNaming, onNamed, onDetails, detailsShown,
-  onComments, onPresent, presenter, onVersions, onShared, coming, mode, lock }: {
+  onComments, onPresent, presenter, onVersions, onShared, onLimits, coming, mode, lock }: {
   fileId: string;
   onComments?: () => void;
   /** Opens the editor's own version history; without it, the drive's versions dialog. */
   onVersions?: () => void;
   /** One of the drive's windows closed, which may have changed who opens the file and how. */
   onShared?: () => void;
+  /** Shows what limits the file (DrivePane.tsx), which the mark of one that can't be taken opens. */
+  onLimits?: () => void;
   /** Starts a presentation's slideshow, the Slideshow beside Share; its presenter view only where `presenter`. */
   onPresent?: (from: Started, inWindow?: boolean) => void;
   presenter?: boolean;
@@ -210,7 +212,7 @@ export function EditorHead({ fileId, name, format, facts, state, failing, sessio
         <span className="file-title" title={name}>{stem}</span>
       )}
       {sharing?.outside && <OutsideMark />}
-      <EarlyAccess service="office" />
+      {facts && may?.canDownload === false && onLimits && <HeldMark fileId={fileId} facts={facts} onOpen={onLimits} />}
       {facts && (
         <button className="round small head-star" aria-pressed={shownStar} aria-label={t(shownStar ? "editor.unstar" : "editor.star")}
           title={t(shownStar ? "editor.unstar" : "editor.star")} onClick={star}>
@@ -258,6 +260,7 @@ export function EditorHead({ fileId, name, format, facts, state, failing, sessio
       {onPresent && <SlideshowButton fileId={fileId} onPresent={onPresent} presenter={presenter} />}
       <ShareButton page={format ? editorAddress(format.home, fileId) : `/drive/file/d/${encodeURIComponent(fileId)}/view`} sharing={sharing} onOpen={setDialog} onTold={setTold} />
       <AccountMenu session={session} leaving={leaving} />
+      <Boxes>
       {asking && (
         <AccessRequest fileId={fileId} facts={facts} onClose={() => setAsking(false)} onSent={(message) => (setAsking(false), setTold(message))} />
       )}
@@ -267,6 +270,7 @@ export function EditorHead({ fileId, name, format, facts, state, failing, sessio
           onFailed={(error) => setTold(t("home.failed", { message: saidOf(error) }))} />
       ) : dialog && <DriveDialog key={dialog} fileId={fileId} which={dialog} onClose={closed} />}
       <GoingTo to={going.going} onLeft={going.stop} />
+      </Boxes>
     </header>
     {/* Beside the head, which may be folded away with the menus. */}
     <DriveNotice onDone={changed} />

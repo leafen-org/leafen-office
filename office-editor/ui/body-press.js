@@ -5,6 +5,7 @@
 //
 // With the caret in the body the engine takes any press as it should, and one on a note's own line for the note. So it is
 // put in the body first, and the press, which waits for that with all that comes after it (keys-held.js), given then.
+import { doBeforeRests } from "./finger-scrolls.js";
 import { takenByEngine } from "./late-keys.js";
 import { doBeforePresses, keysWait } from "./keys-held.js";
 
@@ -132,13 +133,18 @@ export function pressLeavesNotes(canvas, control) {
   // The engine does what it is asked before it takes what is pressed after.
   const go = (pos) => void control.execute("caret.set", pos).catch(() => undefined);
   doBeforePresses((event) => leaves(event)?.then((to) => to && go({ pos: to.start })));
-  // A finger's press goes to the engine at once, and the caret after it.
+  // A finger's press goes to the engine at once, and the caret after it; but for one that rests on a word, which is chosen.
   let finger = null;
   window.addEventListener("pointerdown", (event) => {
     if (event.pointerType !== "touch" || !takenByEngine(event.target)) return;
     const to = leaves(event);
     finger = to && { to, x: event.clientX, y: event.clientY };
   }, true);
+  doBeforeRests(() => {
+    const { to } = finger ?? {};
+    finger = null;
+    return to?.then((found) => found && go({ pos: found.start }));
+  });
   window.addEventListener("pointerup", ({ pointerType, clientX, clientY }) => {
     if (pointerType !== "touch" || !finger) return;
     const { to, x, y } = finger;

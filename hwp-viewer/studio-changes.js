@@ -11,8 +11,18 @@
 // The page is drawn again too where nothing changed: a table shows its hidden lines as the caret comes in it, a form's
 // field its bounds. So whether something did is told by the file the document makes: as it was when it was last written
 // out — or as it was opened —, nothing did. The table's lines, the everyday one, are known by what draws them.
+//
+// Whoever has the studio in its page asks as the page is left with something not saved, by that count. The studio asked
+// too, of what its own Save hadn't written, saved by its page or not: never seen, as its frame may open no window, and
+// where the page asked as well the browser wrote an error of the two. It is still told of the leaving, as whatever else
+// is in the frame is: what was typed last goes to the page then (../office-web/src/hangul-leaves.js).
 (() => {
   if (window.parent === window) return;
+  // Heard first: the studio's own listener is put on by its module, after this. What it asks by does nothing.
+  window.addEventListener("beforeunload", (event) => {
+    const nothing = () => undefined;
+    Object.defineProperties(event, { preventDefault: { value: nothing }, returnValue: { get: () => "", set: nothing } });
+  }, true);
   const ID = "ext:leafen-services";
   let services = null;
   /** What the studio's commands are given: its events, its engine and the way to what the hands do; null until it has a document. */

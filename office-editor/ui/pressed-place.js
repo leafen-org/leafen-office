@@ -17,7 +17,7 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve
 // hyphens a word is kept whole or parted at are no letters of it: one shows only where a line breaks.
 const squeezed = (text) => String(text ?? "").replace(/[\s\u000E\uFFFC\u00AD\u2011]+/gu, "");
 const bytes = (text) => new TextEncoder().encode(text).length;
-const paragraphsOf = "section.docx article p";
+export const paragraphsOf = "section.docx article p";
 const drawnAlone = ".footnote-mark, .endnote-mark, .ruby-over";
 /** What a part of the light view reads in the editor: without the numbers it draws for its notes' marks, and a word's reading over it. */
 const reads = (part) => {
@@ -69,27 +69,26 @@ const placeAt = {
     const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } = getSelection() ?? {};
     const picked = !begins && (changed || isCollapsed) && light.contains(anchorNode ?? null) && light.contains(focusNode ?? null);
     const ends = !picked ? [caretAt(clientX, clientY)] : [[anchorNode, anchorOffset], ...(isCollapsed ? [] : [[focusNode, focusOffset]])];
-    let found = ends.map((end) => end && inParagraph(...end));
+    let found = ends.map((end) => end && inParagraph(light, ...end));
     // Beside or under what is written on the page, at the nearest of it, as the editor has it.
-    if (found.length === 1 && !found[0]) found = [nearestIn(page, clientX, clientY)];
-    return found.every(Boolean) ? { light, ends: found, picks: found.length > 1 } : null;
+    if (found.length === 1 && !found[0]) found = [nearestIn(light, page, clientX, clientY)];
+    return found.every(Boolean) ? { light, ends: found, picks: found.length > 1, ...(found.length > 1 ? { words: String(getSelection()) } : {}) } : null;
   },
-  xlsx(light, tabs, { target }, begins = false, changed = false) {
+  xlsx(light, tabs, { target }, begins = false) {
+    const sheet = tabs.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+    // The cells the mouse was dragged over are chosen in the view as they are in the editor, wherever it was let go of.
+    const range = begins ? null : light.sheetRead?.range?.();
+    if (range) return { cell: range.from, range: { r: range.r, c: range.c, to: range.to }, sheet, picks: true };
     const td = target.closest?.(".grid td");
     if (!td) return null;
     const { r, c } = td.dataset;
-    if (begins) return { cell: r && c ? { r: Number(r), c: Number(c) } : null, sheet: tabs.querySelector('[role="tab"][aria-selected="true"]')?.textContent };
-    // Words picked in the view run from cell to cell as lines do, and the editor chooses whole cells: one is chosen where
-    // all of its words are picked and no more, and for others there is no place.
-    const picked = changed ? pickedEnds(light) : null;
-    if (picked && words(picked.words) !== words(td.textContent)) return { cell: null, picks: true };
-    // The view chooses the cell at the click that the press ends in, before any key after it is heard; a press let go in
-    // another cell ends in none, and has no place.
-    const place = { cell: null, sheet: undefined, picks: Boolean(picked) };
+    if (begins) return { cell: r && c ? { r: Number(r), c: Number(c) } : null, sheet };
+    // The view chooses the cell at the click that the press ends in, before any key after it is heard.
+    const place = { cell: null, sheet: undefined, picks: true };
     addEventListener("click", ({ target: on }) => {
       if (!on.closest?.(".grid td")) return;
       place.cell = light.sheetRead?.chosen?.() ?? null;
-      place.sheet = tabs.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+      place.sheet = sheet;
     }, { once: true });
     return place;
   },
@@ -112,25 +111,62 @@ function caretAt(x, y) {
 }
 
 /** The end of the paragraph of a page nearest to a place on it, or its start where that is over it. */
-function nearestIn(page, x, y) {
+function nearestIn(light, page, x, y) {
   let nearest = null, least = Infinity;
   for (const paragraph of page.querySelectorAll(":scope article p")) {
     const box = paragraph.getBoundingClientRect();
     const away = Math.hypot(Math.max(box.left - x, 0, x - box.right), 10 * Math.max(box.top - y, 0, y - box.bottom));
     if (away < least) [nearest, least] = [paragraph, away];
   }
-  return nearest && inParagraph(nearest, y < nearest.getBoundingClientRect().top ? 0 : nearest.childNodes.length);
+  return nearest && inParagraph(light, nearest, y < nearest.getBoundingClientRect().top ? 0 : nearest.childNodes.length);
 }
 
-/** A place in the page: its paragraph, how many letters of it are before it, and how many spaces after the last of them. */
-function inParagraph(node, offset) {
+/**
+ * A place in the page: its paragraph, how many letters of it are before it, and how many spaces after the last of them. The
+ * pages are cut anew as the document's faces come, and what of a paragraph goes on on the next page is another part of it
+ * then: it is told by the paragraph's first, which stays.
+ */
+export function inParagraph(light, node, offset) {
   const paragraph = (node instanceof Element ? node : node.parentElement)?.closest(paragraphsOf);
   if (!paragraph) return null;
   const range = document.createRange();
   range.setStart(paragraph, 0);
   range.setEnd(node, offset);
-  const before = reads(range.cloneContents());
-  return { paragraph, letters: squeezed(before).length, spaces: before.length - before.trimEnd().length };
+  let before = reads(range.cloneContents()), first = paragraph;
+  if (goesOn(paragraph)) {
+    const { parts } = paragraphsIn(light).find((one) => one.parts.some(({ p }) => p === paragraph));
+    before = parts.slice(0, parts.findIndex(({ p }) => p === paragraph)).map(({ p }) => reads(p)).join("") + before;
+    first = parts[0].p;
+  }
+  return { paragraph: first, letters: squeezed(before).length, spaces: before.length - before.trimEnd().length };
+}
+
+/** Whether a paragraph drawn is one with what came before it: but after a page's break, where pagesOf parts the editor's too. */
+const goesOn = ({ dataset: { continued } }) => Boolean(continued) && continued !== "page";
+
+/** What a part of a paragraph goes on from: the last one drawn before it (`last`), in a table's cell cut in two the last in the cell's part on the page before. */
+function partBefore(light, part, last) {
+  const cell = part.closest("td, th"), row = cell?.parentElement;
+  if (!row?.dataset.continued) return last;
+  // Between the two stand only the table's heading rows, again.
+  const rows = [...light.querySelectorAll("tr")], before = rows.slice(0, rows.indexOf(row)).findLast((one) => !row.parentElement.contains(one) && one.cells.length === row.cells.length);
+  return [...before?.cells[cell.cellIndex].querySelectorAll("p") ?? []].at(-1) ?? last;
+}
+
+/** The paragraphs of a document drawn to read, each with its parts on the pages it is on, and how many letters are before each. */
+function paragraphsIn(light) {
+  const all = [], whose = new Map();
+  let last = null;
+  for (const p of light.querySelectorAll(paragraphsOf)) {
+    const text = squeezed(reads(p));
+    let one = goesOn(p) ? whose.get(partBefore(light, p, last)) : null;
+    if (!one) all.push(one = { text: "", parts: [] });
+    one.parts.push({ p, before: one.text.length });
+    one.text += text;
+    whose.set(p, one);
+    last = p;
+  }
+  return all;
 }
 
 /**
@@ -158,28 +194,38 @@ export async function pressCanvas(canvas, x, y) {
 const columnName = (column) => (column >= 26 ? columnName(Math.floor(column / 26) - 1) : "") + String.fromCharCode(65 + (column % 26));
 /** A paragraph's text on each side of the page breaks in it: the light view draws a paragraph for each. */
 const pagesOf = (text) => String(text ?? "").split("\f");
+/** The paragraphs of the editor's document, each with its path and what it reads: those in its tables' cells too. */
+export async function writtenIn(control) {
+  const { blocks = [] } = await control.docInspect();
+  return blocks.flatMap((block) => (block.type === "paragraph" ? pagesOf(block.text).map((text, page) => ({ path: [block.index], page, text }))
+    : (block.cells ?? []).flatMap((row, r) => row.flatMap((cell, c) => String(cell).split("\n").map((text, p) => ({ path: [block.index, r, c, p], text }))))));
+}
+/** Where a place in the light view's paragraphs (`inParagraph`) is in the editor's document, of which `written` is what is written: null where it isn't to be found. */
+export async function positionOf(control, written, light, end) {
+  const found = alike(written, light, end);
+  if (!found) return null;
+  const { paragraph } = await control.execute("document.paragraph", { path: found.path });
+  const text = paragraph?.text ?? "", read = lettersOf(paragraph);
+  let from = 0;
+  for (let page = found.page ?? 0; page > 0; page -= 1) from = text.indexOf("\f", from) + 1;
+  const next = found.page === undefined ? -1 : text.indexOf("\f", from), to = next < 0 ? text.length : next;
+  if (squeezed(read.slice(from, to).join("")) !== squeezed(found.text)) return null;
+  return { story: "body", path: found.path, off: bytes(text.slice(0, placeIn(read, from, to, found))) };
+}
+
 const showIn = {
   async docx(control, _, { light, ends }) {
-    const { blocks = [] } = await control.docInspect();
-    const written = blocks.flatMap((block) => (block.type === "paragraph" ? pagesOf(block.text).map((text, page) => ({ path: [block.index], page, text }))
-      : (block.cells ?? []).flatMap((row, r) => row.flatMap((cell, c) => String(cell).split("\n").map((text, p) => ({ path: [block.index, r, c, p], text }))))));
-    const places = [];
+    const written = await writtenIn(control), places = [];
     for (const end of ends) {
-      const found = alike(written, light, end);
-      if (!found) return false;
-      const { paragraph } = await control.execute("document.paragraph", { path: found.path });
-      const text = paragraph?.text ?? "", read = lettersOf(paragraph);
-      let from = 0;
-      for (let page = found.page ?? 0; page > 0; page -= 1) from = text.indexOf("\f", from) + 1;
-      const next = found.page === undefined ? -1 : text.indexOf("\f", from), to = next < 0 ? text.length : next;
-      if (squeezed(read.slice(from, to).join("")) !== squeezed(found.text)) return false;
-      places.push({ story: "body", path: found.path, off: bytes(text.slice(0, placeIn(read, from, to, found))) });
+      const place = await positionOf(control, written, light, end);
+      if (!place) return false;
+      places.push(place);
     }
     if (places.length > 1) await control.execute("select.range", { anchor: places[0], focus: places[1] });
     else await control.execute("caret.set", { pos: places[0] });
     return true;
   },
-  async xlsx(control, canvas, { sheet, cell }) {
+  async xlsx(control, canvas, { sheet, cell, range }) {
     if (cell === null) return false;
     // A cell being written in is entered as another is pressed.
     if ((await control.uiInspect()).editor) {
@@ -188,7 +234,8 @@ const showIn = {
       if ((await control.uiInspect()).editor) return false;
     }
     if (sheet) await control.execute("sheet.activate", { sheet });
-    if (cell) await control.execute("selection.set", { range: `${columnName(cell.c)}${cell.r + 1}` });
+    const named = ({ r, c }) => `${columnName(c)}${r + 1}`;
+    if (cell) await control.execute("selection.set", range ? { range: `${named(range)}:${named(range.to)}`, active: named(cell) } : { range: named(cell) });
     return true;
   },
   async pptx(control, canvas, { slide, x, y, words: picked }) {
@@ -244,20 +291,11 @@ function endOf(read, [paragraph, letter], wanted) {
  * far down, where the page and the editor have as many.
  */
 function alike(written, light, { paragraph, letters, spaces }) {
-  const read = [];
-  for (const p of light.querySelectorAll(paragraphsOf)) {
-    const text = squeezed(reads(p)), last = read.at(-1);
-    // One that goes on on the next page is one with what came before it, but after a page's break, where pagesOf parts the editor's too.
-    if (p.dataset.continued && p.dataset.continued !== "page" && last) {
-      last.parts.push({ p, before: last.text.length });
-      last.text += text;
-    } else read.push({ text, parts: [{ p, before: 0 }] });
-  }
-  const at = read.findIndex(({ parts }) => parts.some(({ p }) => p === paragraph));
-  if (at < 0) return null;
-  const { text, parts } = read[at];
-  const before = parts.find(({ p }) => p === paragraph).before + letters;
-  const same = written.filter((one) => squeezed(one.text) === text);
+  const read = paragraphsIn(light), at = read.findIndex(({ parts }) => parts.some(({ p }) => p === paragraph));
+  // One drawn no more — a table's heading row, which each page has again, is made anew too — is known by its words alone.
+  const text = at < 0 ? squeezed(reads(paragraph)) : read[at].text, same = written.filter((one) => squeezed(one.text) === text);
+  if (at < 0) return text && same.length === 1 ? { ...same[0], letters, spaces } : null;
+  const before = read[at].parts.find(({ p }) => p === paragraph).before + letters;
   const asMany = read.filter((one) => one.text === text).length === same.length;
   const found = same.length === 1 ? same[0] : asMany ? same[read.slice(0, at).filter((one) => one.text === text).length] : null;
   if (found) return { ...found, letters: before, spaces };

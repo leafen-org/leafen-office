@@ -1,8 +1,8 @@
 diff --git a/crates/engine/src/cmd/review.rs b/crates/engine/src/cmd/review.rs
-index d2a1fb8..8568da3 100644
+index 4bb5a44..19ffe61 100644
 --- a/crates/engine/src/cmd/review.rs
 +++ b/crates/engine/src/cmd/review.rs
-@@ -28,7 +28,7 @@ use proofing::{all_issues, issue_at, next_issue, suggestions, thesaurus, word_co
+@@ -26,7 +26,7 @@ use proofing::{all_issues, issue_at, next_issue, suggestions, thesaurus, word_co
  
  pub fn specs() -> Vec<CommandSpec> {
      vec![
@@ -12,15 +12,16 @@ index d2a1fb8..8568da3 100644
              .params(r#"{"id": non-negative 32-bit JSON integer, "text": string}"#)
              .when(comments_change),
 diff --git a/crates/engine/src/cmd/review/comments.rs b/crates/engine/src/cmd/review/comments.rs
-index 160f0ef..8fbc286 100644
+index 9aa57f3..53f5aef 100644
 --- a/crates/engine/src/cmd/review/comments.rs
 +++ b/crates/engine/src/cmd/review/comments.rs
-@@ -19,23 +19,10 @@ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
+@@ -81,24 +81,11 @@ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
      } else {
          (a, b)
      };
 +    let written = written(s, v)?;
-     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(&text, Default::default()))])?;
+     let style = comment_style(s);
+     let part = s.doc.try_add_part(PartKind::Comment, vec![para_block(comment_para(&text, style.as_deref()))])?;
      let id = comment_id(s)?;
 -    let initials = s.user_initials();
 -    let now = now_iso();
@@ -41,7 +42,7 @@ index 160f0ef..8fbc286 100644
      let props = Default::default();
      s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;
      s.doc.insert_object(&a, InlineObject::CommentStart { id }, &props)?;
-@@ -45,6 +32,25 @@ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
+@@ -108,6 +95,25 @@ pub(super) fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
      Ok(json!({"id": id, "story": part}))
  }
  
@@ -68,12 +69,12 @@ index 160f0ef..8fbc286 100644
  /// Unlike the general numeric parameter helper, comment IDs never coerce floats.
  pub(super) fn validate_comment_id(v: &Value) -> Result<(), CmdError> {
 diff --git a/crates/engine/src/cmd/review/tests.rs b/crates/engine/src/cmd/review/tests.rs
-index a1309da..e10113b 100644
+index e017538..c7fc5be 100644
 --- a/crates/engine/src/cmd/review/tests.rs
 +++ b/crates/engine/src/cmd/review/tests.rs
-@@ -2459,3 +2459,23 @@ fn new_comment_keeps_comments_pane_closed_when_balloons_show() {
-     inline.run("review.newComment", &json!({})).unwrap();
-     assert!(inline.view.comments_pane, "Inline mode opens the Comments pane so the comment has a box");
+@@ -2568,3 +2568,23 @@ fn comment_paragraphs_take_the_comment_text_style() {
+         assert_eq!(styles_of(&s, id), vec![None]);
+     }
  }
 +
 +/// A comment carried over from another document keeps the name of who wrote it and when; one with no name is the

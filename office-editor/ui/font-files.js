@@ -1,10 +1,13 @@
 // The fonts an engine is handed for a file (fonts.js says which): read from
 // ui/vendor, told as they come, and handed over by the engine's own command.
-import { linksAhead, readAheadOnce, readThrough, unpacked, vendor } from "./engine-files.js";
+import { commonFile } from "./common-letters.js";
+import { commonOf, lackedBy } from "./east-asian.js";
+import { lineIsDear, linksAhead, readAheadOnce, readThrough, unpacked, vendor } from "./engine-files.js";
 import { lettersIn } from "./file-letters.js";
 import { waiting } from "./waiting-face.js";
+import { handFont } from "./font-handed.js";
 import { fieldFaces } from "./field-fonts.js";
-import { cellFaces, cellsEast, facesWrittenIn, familyOf, filesWritten, fontsRead, joined, joinedFiles, kindsOf, koreanOf, namesFor, sheetFacesOf, sheetNames, twinsOf } from "./fonts.js";
+import { cellFaces, cellsEast, facesWrittenIn, familyOf, filesWritten, fontsRead, joined, joinedFiles, kindsOf, koreanOf, lettersOf, namesFor, sheetFacesOf, sheetNames, stylesOf, twinsOf } from "./fonts.js";
 import { renamed, underNames } from "./face-names.js";
 import { joinedFont } from "./joined-font.js";
 import { cellFace, onCellLines } from "./cell-face.js";
@@ -57,23 +60,29 @@ function cellFamily(file) {
 
 /**
  * A font of ui/vendor for the engine of a file (`to`, the one open): with the names of the fonts it draws (fonts.js), of
- * those the file names too, which the spreadsheet takes beside it and the others in it.
+ * those the file names too, which the spreadsheet takes beside it and the others in it. One of `to.common` has the most
+ * used letters alone.
  */
 function handed(to, file, counted) {
   if (to.kind === "xlsx") return encoded(file, counted, (bytes) => renamed(bytes, cellFamily(file), "Light")).then((font) => ({ ...font, names: sheetNames(file) }));
+  if (readied(to, file)) return to.ready.font;
   const names = namesFor(file, to.named);
-  return encoded(file, counted, names.length ? (bytes) => underNames(bytes, names) : undefined);
+  return encoded(to.common.has(file) ? commonFile(file) : file, counted, names.length ? (bytes) => underNames(bytes, names) : undefined);
 }
 
+/** Whether a face is the one read before it is wanted (readyHindi), by the names it is to go by now: a font may be named since. */
+const readied = (to, file) => to.ready?.file === file && to.ready.names === String(namesFor(file, to.named));
+
 /**
- * The file open in the page: its kind, the fonts' files its engine was handed, the letters it has and those written in
- * it since, the fonts it names, the languages its person reads, the screens' first, and with them those the file is in;
+ * The file open in the page: its kind, the fonts' files its engine was handed, those of them with their most used letters
+ * alone (`common`), the letters it has and those written in it since, the fonts it names, the languages its person reads,
+ * the screens' first, and with them those the file is in;
  * of a workbook the face of its East Asian letters (fonts.js cellsEast), and the fonts whose cells are drawn with it (`cells`).
  */
 let open = null;
-const opens = (kind, { files, letters, languages, serif, named = [] }, language) => {
+const opens = (kind, { files, letters, languages, serif, named = [], common = [] }, language) => {
   const person = [language, ...(navigator.languages ?? [])].filter(Boolean);
-  open = { kind, had: new Set(files), failed: new Map(), letters, serif, named, person, languages: [...person, ...languages] };
+  open = { kind, had: new Set(files), common: new Set(common), failed: new Map(), letters, serif, named, person, languages: [...person, ...languages] };
   if (kind === "xlsx") Object.assign(open, { east: cellsEast(letters, named, person), cells: new Set() });
   return open;
 };
@@ -81,10 +90,12 @@ const opens = (kind, { files, letters, languages, serif, named = [] }, language)
 /**
  * Hands an engine files of ui/vendor a file wasn't handed. The regular faces go first, as soon as they are read
  * (`regular` hands them over): what is written is drawn in them while the bold ones still come. One that can't be read
- * leaves its text in another, and is read again as it is next asked for.
+ * leaves its text in another, and is read again as it is next asked for. They are those with the most used letters
+ * alone where these are all of `letters`, which they are to draw.
  */
-async function hand(control, file, files, regular = (give) => give()) {
+async function hand(control, file, files, letters, regular = (give) => give()) {
   for (const one of files) file.had.add(one);
+  if (file.kind !== "xlsx") for (const one of commonOf(files, letters)) file.common.add(one);
   const bold = (one) => /-Bold(?:Italic)?\./u.test(one);
   const some = async (these) => (await Promise.all(these.map((one) => handed(file, one)
     .catch(() => (file.had.delete(one), file.failed.set(one, Date.now()), null))))).filter(Boolean);
@@ -92,6 +103,24 @@ async function hand(control, file, files, regular = (give) => give()) {
   await regular(() => addFonts(control, fonts));
   await addFonts(control, await some(files.filter(bold)));
 }
+
+/**
+ * Hands an engine the whole of faces it has with their most used letters alone, their regular and bold ones together.
+ * Those say they are a little heavier than these (build-common-fonts.mjs), so an engine takes these beside them under the
+ * same names and draws in them from then on, as the nearer to what a text is set in: what is on the page stays as it is.
+ * `over` hands them over. One that can't be read leaves the first as it is.
+ */
+async function handWhole(control, file, files, over = (give) => give()) {
+  for (const one of files) file.common.delete(one);
+  const read = await Promise.all([...new Set(files.map(familyOf))].map((family) => {
+    const faces = files.filter((one) => familyOf(one) === family);
+    // Both or none, else the one's text would change its weight.
+    return Promise.all(faces.map((one) => handed(file, one))).catch(() => faces.forEach((one) => (file.common.add(one), file.failed.set(one, Date.now()))));
+  }));
+  await over(() => Promise.allSettled(read.flatMap((fonts) => fonts ?? []).map((font) => handFont(control, font))));
+}
+/** Those of a file's faces with their most used letters alone that lack some of these, but one that couldn't be read just now. */
+const lacking = (file, letters) => lackedBy([...file.common], letters).filter((one) => !failedNow(file, one));
 
 /** The fonts being read and handed over now, and how long what is made of the file waits for them, in milliseconds. */
 const handing = new Set(), HANDED_MS = 15_000;
@@ -117,11 +146,12 @@ const handNamed = (control, file, chosen) => tillHanded(named(control, file, cho
 async function named(control, file, chosen = []) {
   if (file.kind === "xlsx") {
     file.east ??= cellsEast(file.letters, chosen, file.person);
-    return file.east ? drawCells(control, file, [...file.named, ...chosen]) : hand(control, file, sheetFacesOf(chosen).filter((one) => !file.had.has(one)));
+    return file.east ? drawCells(control, file, [...file.named, ...chosen]) : hand(control, file, sheetFacesOf(chosen).filter((one) => !file.had.has(one)), file.letters);
   }
   const fonts = file.kind === "docx" ? (await control.execute("font.missing", {})).missing.map(({ font }) => font) : await control.execute("font.used", {});
   file.named.push(...fonts);
-  await hand(control, file, [...koreanOf(fonts, file.letters, file.had), ...twinsOf(fonts, file.letters, file.kind)].filter((one) => !file.had.has(one)));
+  const files = [...koreanOf(fonts, file.letters, file.had), ...twinsOf(fonts, file.letters, file.kind)], whole = lacking(file, file.letters).filter((one) => files.includes(one));
+  await Promise.all([hand(control, file, files.filter((one) => !file.had.has(one)), file.letters), whole.length && handWhole(control, file, whole)]);
 }
 
 /**
@@ -147,6 +177,18 @@ async function drawCells(control, file, fonts) {
       for (const name of lower) file.cells.delete(name);
     }
   }
+}
+
+/**
+ * The faces the open workbook's cells in each of these fonts are drawn in, for what is made of it (pdf-kit.js): by the
+ * font's name, the Latin face's files and the East Asian one's, each its styles, regular first, or null.
+ */
+export function cellsDrawnIn(fonts) {
+  const east = open?.kind === "xlsx" ? open.east : null;
+  return new Map(fonts.map((font) => {
+    const [{ latin, file }] = cellFaces([font], east);
+    return [font, { latin: latin && stylesOf(latin), east: file && stylesOf(file) }];
+  }));
 }
 
 /**
@@ -189,18 +231,22 @@ export async function readFontsAsTheyCome(kind, bytes, progress, language) {
 
 /** How long nothing new is written before the fonts it is set in are asked for, and how long one that couldn't be read is let be, in milliseconds. */
 const WRITING_MS = 1200, AGAIN_MS = 10_000;
+const failedNow = (file, one) => Date.now() - file.failed.get(one) < AGAIN_MS;
 let later = 0;
 
 /**
  * Hands an engine what draws words written since the file opened, where nothing it was handed does (fonts.js
- * filesWritten): at once a plain face, and once the writing rests, for letters of a script the file had none of, the
- * kind the fonts they are set in are.
+ * filesWritten): at once a plain face, or the whole of one it has with its most used letters alone, and once the writing
+ * rests, for letters of a script the file had none of, the kind the fonts they are set in are.
  */
 export async function drawWritten(control, words) {
   const file = open;
   if (!file) return;
-  const files = filesWritten(file.kind, words, file.had, file).filter((one) => !(Date.now() - file.failed.get(one) < AGAIN_MS));
-  const fresh = [...lettersIn(words)].filter((letter) => !file.letters.includes(letter)).join("");
+  const files = filesWritten(file.kind, words, file.had, file).filter((one) => !failedNow(file, one)), letters = lettersIn(words);
+  // What is ready goes at once, before the letters are drawn.
+  const ready = files.length > 0 && files.every((one) => /-Bold\./u.test(one) || (readied(file, one) && file.ready.there));
+  const whole = lacking(file, letters), coming = lackedBy(file.coming?.files ?? [], letters).length > 0;
+  const fresh = [...letters].filter((letter) => !file.letters.includes(letter)).join("");
   if (fresh) {
     const kinds = kindsOf(file.letters);
     file.letters += fresh;
@@ -209,11 +255,24 @@ export async function drawWritten(control, words) {
       later = setTimeout(() => void handNamed(control, file).catch(() => undefined), WRITING_MS);
     }
   }
-  if (!files.length) return;
+  if (!files.length && !whole.length && !coming) return;
   // Blank till they come, not boxes (waiting-face.js).
   file.wait ??= waiting(control, file.kind, () => drawnAgain(control));
-  file.wait.begun();
-  await tillHanded(hand(control, file, files, file.wait.over));
+  const { begun, over } = file.wait, give = (work) => (begun(), tillHanded(work()));
+  await Promise.all([
+    ready ? tillHanded(hand(control, file, files, letters)) : files.length && give(() => hand(control, file, files, letters, over)),
+    whole.length && give(() => handWhole(control, file, whole, over)),
+    coming && give(() => file.coming.work.then(() => over(async () => undefined))),
+  ]);
+}
+
+/**
+ * Looks through a file its engine made for letters its faces lack, while it has some with the most used letters alone:
+ * one the engine writes itself, as a list's number, is told by no key. Not where all of them were there before.
+ */
+export async function drawSaved(control, bytes) {
+  const file = open, letters = file?.common.size ? await lettersOf(file.kind, bytes.slice()) : "";
+  if (letters && file === open && lacking(file, letters).length) await drawWritten(control, letters);
 }
 
 /**
@@ -222,8 +281,9 @@ export async function drawWritten(control, words) {
  */
 export async function fieldWritten(control, words, own, eastAsian) {
   if (open?.kind !== "docx") return null;
-  const faces = fieldFaces(words, { own, eastAsian, serif: open.serif }), files = joinedFiles(words).filter((one) => !open.had.has(one));
-  if (files.length) await hand(control, open, files);
+  const faces = fieldFaces(words, { own, eastAsian, serif: open.serif }), files = joinedFiles(words).filter((one) => !open.had.has(one)), whole = lacking(open, words);
+  if (files.length) await hand(control, open, files, words);
+  if (whole.length) await tillHanded(handWhole(control, open, whole));
   return faces;
 }
 
@@ -234,17 +294,39 @@ const ahead = (files) => files.forEach((one) => void (linksAhead() ? readAheadOn
 export const readForWords = (words) => open && ahead(filesWritten(open.kind, words, open.had, open));
 
 /**
+ * Reads the regular face of Hindi for a document that has none, small as it is, and has it ready to hand over: its letters
+ * can't all be blank till it comes, as another script's are (waiting-face.js), and showed as boxes. Not on a line that
+ * saves data or is slow.
+ */
+function readyHindi(file) {
+  const [face] = filesWritten(file.kind, "\u0915", file.had);
+  if (!face || lineIsDear()) return;
+  const names = String(namesFor(face, file.named)), ready = { file: face, names, font: handed(file, face), there: false };
+  file.ready = ready;
+  ready.font.then(() => (ready.there = true), () => (file.ready = null));
+}
+
+/**
  * Once a file is open: a workbook has its cells' East Asian letters drawn in a face of ours, not waited for as it opens
  * (drawCells). In another, has the face its person may write in read ahead, for it to be drawn at once — that of a Korean,
  * Japanese or Chinese screen where the file is in another's letters, else the regular one of the first of these
  * languages their browser is set to. It isn't handed over: a font handed brings the view back to the caret.
+ *
+ * Then the whole of the faces it has with their most used letters alone, for a letter of the others to be drawn at once
+ * too: read ahead for a document, and handed to a presentation, whose slides' small pictures aren't drawn again as a face
+ * comes. Not on a line that saves data or is slow, where they are read as they are wanted.
  */
 export function readOwnAhead() {
   if (open?.east) void tillHanded(drawCells(open.control, open, open.named));
   if (!open || open.kind === "xlsx") return;
+  if (open.kind === "docx") readyHindi(open);
   const missing = (codes) => facesWrittenIn(codes).filter((one) => !open.had.has(one));
-  const own = missing(open.person.slice(0, 1));
-  ahead(own.length ? own : missing(open.person).slice(0, 1));
+  const own = missing(open.person.slice(0, 1)), first = own.length ? own : missing(open.person).slice(0, 1);
+  ahead(first.map((one) => (commonOf([one], "").length ? commonFile(one) : one)));
+  const file = open, files = [...file.common];
+  if (lineIsDear() || !files.length) return;
+  if (file.kind === "docx") return ahead(files);
+  file.coming = { files, work: tillHanded(handWhole(file.control, file, files)).finally(() => (file.coming = null)) };
 }
 
 /** Counts what responses bring and how much they say they have, telling `progress` (come, there) as it changes. */
@@ -257,20 +339,14 @@ function countBytes(progress) {
 }
 
 /**
- * Hands the engine the fonts read: the word processor and the spreadsheet
- * take them as a method of its control channel, the presentations as a
- * command, which the first tells. A font it refuses leaves its text as it was. They are handed over
- * together, in their order: an engine answers as it draws its next frame,
- * however much it was asked.
+ * Hands the engine the fonts read. A font it refuses leaves its text as it was. They are handed over together, in their
+ * order: an engine answers as it draws its next frame, however much it was asked.
  */
-export async function addFonts(control, [first, ...others]) {
+export async function addFonts(control, fonts) {
   if (open) open.control = control;
-  if (!first) return;
-  const asMethod = (font) => control.request("font.add", font);
-  const asCommand = (font) => control.execute("font.add", { data: font.data });
-  const add = await asMethod(first).then(() => asMethod, () => asCommand(first).then(() => asCommand, () => asCommand));
-  await Promise.all(others.map((font) => add(font).catch(() => undefined)));
-  if (add === asCommand) await drawnAgain(control).catch(() => undefined);
+  if (!fonts.length) return;
+  await Promise.all(fonts.map((font) => handFont(control, font).catch(() => undefined)));
+  if (control === globalThis.deckcraft) await drawnAgain(control).catch(() => undefined);
 }
 
 /**

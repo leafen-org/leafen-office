@@ -2,18 +2,21 @@
 // (EditorMargin.tsx) and the box that goes through the suggestions (EditorReview.tsx): the file's own say no more than
 // it was last saved with (docxMarks.ts). What one person changed at one place is one suggestion, as a card beside a
 // document read has it: a word replaced is words put in right after words taken out, or the other way round, which the
-// engine tells apart and would have accepted one without the other.
+// engine tells apart and would have accepted one without the other; and a note put in or taken out is one with what
+// the same person wrote in it, or took out (noteChanges.ts).
 import type { Chosen, Spot } from "./chosenCells";
 import { readMarks } from "./docxMarks";
 import { elsewhere, together, type Call, type Control } from "./engineCalls";
+import { noteChanges } from "./noteChanges";
 import { asOne } from "./pageEngine";
 
 type Written = { author: string; date: string; text: string };
-/** What is in a document as no word of it, as the engine names it, a note one of the foot or of the end; and what is written in a note. */
-export type Thing = { type: string; words?: string };
-/** One of the engine's: words put in or taken out, or how they or their paragraph are written; `holds` what one with no words is of. */
-export type Change = Written & { kind: string; start: Spot; end: Spot; props?: { prop: string; value: unknown }[]; holds?: Thing };
-export type Suggestion = { key: string; author: string; date: string; parts: Change[] };
+/** What is in a document as no word of it, as the engine names it, a note one of the foot or of the end; and which note it is of, with what is written in it. */
+export type Thing = { type: string; note?: number; words?: string };
+/** One of the engine's: words put in or taken out, or how they or their paragraph are written; `holds` what one with no words is of, and the notes and pictures among words. */
+export type Change = Written & { kind: string; start: Spot; end: Spot; props?: { prop: string; value: unknown }[]; holds?: Thing[] };
+/** `notes` what goes with it in the notes whose numbers are in it: the same person's, done the same way. */
+export type Suggestion = { key: string; author: string; date: string; parts: Change[]; notes?: Change[] };
 type Told = Written & { id: number; parent: number | null; resolved: boolean; anchor: Spot | null };
 /** A comment, where it begins, with what was answered. */
 export type Thread = Written & { key: string; id: number; anchor: Spot; resolved: boolean; replies: (Written & { id: number })[] };
@@ -62,6 +65,10 @@ const apartBy = (last: Change, next: Change) => (key(last.end) === key(next.star
 const sameWay = (one: Change, other: Change) => JSON.stringify(one.props ?? null) === JSON.stringify(other.props ?? null);
 
 const ofWords = ({ kind }: Change) => kind !== "format";
+/** Whether a change has more than the words told of it: a note's number, a picture and the like are letters of its paragraph's that nobody writes. */
+const more = ({ start, end, text }: Change) => key(start) === key(end) && end.off - start.off !== new TextEncoder().encode(text).length;
+/** What is told of beside words: a field among them shows its own. */
+const besideWords = /^(?:noteRef|image|graphic|shape|textBox)$/u;
 /** What a mark in a paragraph is: a note's is its number, and what is written in it stands in a story of its own. */
 async function thingsOf(control: Control, marks: (Held | undefined)[]): Promise<(Thing | undefined)[]> {
   const notes = [...new Set(marks.flatMap((mark) => (mark?.type === "noteRef" && mark.id !== undefined ? [mark.id] : [])))];
@@ -71,13 +78,15 @@ async function thingsOf(control: Control, marks: (Held | undefined)[]): Promise<
   const words = (text = "") => text.replace(/[\s\uFFFC]+/gu, " ").trim();
   const written = new Map(notes.map((id, n) => [id, words((read[2 * n] as { text?: string } | null)?.text) || words((read[2 * n + 1] as Paragraph)?.paragraph?.text)]));
   return marks.map((mark) => {
-    if (mark?.type === "noteRef") return { type: mark.kind ?? "footnote", words: written.get(mark.id!) };
-    return mark?.type && !nobodySees(mark.type) ? { type: mark.type === "shape" ? mark.kind ?? "shape" : mark.type } : undefined;
+    if (mark?.type === "noteRef") return { type: mark.kind ?? "footnote", note: mark.id, words: written.get(mark.id!) };
+    // Where a field over several runs, or a frame of the text's own, ends is no thing beside where it begins.
+    if (!mark?.type || nobodySees(mark.type) || mark.type.endsWith("End")) return undefined;
+    return { type: mark.type === "shape" ? mark.kind ?? "shape" : mark.type === "fieldStart" ? "field" : mark.type };
   });
 }
 
-/** The changes as suggestions: those of one person's right after one another. */
-async function grouped(control: Control, changes: Change[]): Promise<Suggestion[]> {
+/** The changes as suggestions: those of one person's right after one another. `within` what tells them from those of another list. */
+async function grouped(control: Control, changes: Change[], within = ""): Promise<Suggestion[]> {
   // Where there may be marks between two, the paragraph says whether there is anything else.
   const between = new Map<string, Spot>();
   const pairs = (each: (last: Change, next: Change) => void) => {
@@ -92,14 +101,16 @@ async function grouped(control: Control, changes: Change[]): Promise<Suggestion[
     const apart = apartBy(last, next);
     if (apart > 0 && apart % markBytes === 0 && apart <= mostBetween * markBytes) between.set(key(last.end), last.end);
   });
-  // And what there is where one has no words: a line's end has nothing of its own.
-  const wordless = changes.filter((change) => ofWords(change) && !change.text && !samePlace(change.start, change.end));
-  for (const { start } of wordless) between.set(key(start), start);
+  // And what there is where one has no words, or more than words: a line's end has nothing of its own.
+  const holding = changes.filter((change) => ofWords(change) && !samePlace(change.start, change.end) && (!change.text || more(change)));
+  for (const { start } of holding) between.set(key(start), start);
   const spots = [...between];
   const read = await together(control, spots.map(([, { path, story }]): Call => ["document.paragraph", { path, story }]));
   const held = new Map(spots.map(([name], n) => [name, marksIn(read[n] as Paragraph)]));
-  const things = await thingsOf(control, wordless.map(({ start }) => held.get(key(start))?.marks.find(({ at }) => at === start.off)));
-  wordless.forEach((change, n) => things[n] && (change.holds = things[n]));
+  const inThem = holding.flatMap((change) => (held.get(key(change.start))?.marks ?? [])
+    .filter(({ at, type = "" }) => at >= change.start.off && (key(change.start) !== key(change.end) || at < change.end.off) && (!change.text || besideWords.test(type))).map((mark) => ({ change, mark })));
+  const things = await thingsOf(control, inThem.map(({ mark }) => mark));
+  inThem.forEach(({ change }, n) => things[n] && (change.holds ??= []).push(things[n]!));
   const joined = new Map<Change, Change>();
   pairs((last, next) => {
     const apart = apartBy(last, next);
@@ -115,7 +126,7 @@ async function grouped(control: Control, changes: Change[]): Promise<Suggestion[
     const goesOn = last && found.get(last);
     if (goesOn) goesOn.parts.push(change);
     // Named by who made it and when, which stays as what is before it changes.
-    const name = `s${change.author}|${change.date}|${change.kind}`;
+    const name = `s${within}${change.author}|${change.date}|${change.kind}`;
     if (!goesOn) names.set(name, (names.get(name) ?? -1) + 1);
     const mine = goesOn ?? { key: `${name}|${names.get(name)}`, author: change.author, date: change.date, parts: [change] };
     if (!goesOn) all.push(mine);
@@ -124,11 +135,34 @@ async function grouped(control: Control, changes: Change[]): Promise<Suggestion[
   return all;
 }
 
-/** The document's suggestions, each as one, in its order. */
-export const suggestionsOf = async (control: Control): Promise<Suggestion[]> => grouped(control, ((await control.execute("review.changes")) ?? []) as Change[]);
+/** The document's suggestions of what its body has: each as one, in its order, and those in its notes after them. */
+async function withNotes(control: Control, body: Change[], file: Uint8Array | null, caret: Spot | null): Promise<Suggestion[]> {
+  const [all, inNotes] = await Promise.all([grouped(control, body), noteChanges(control, file, caret)]);
+  if (!inNotes.length) return all;
+  // What is in a note goes with its number, where that was put in or taken out by the same person.
+  const withIt = new Map(all.flatMap((one) => one.parts.flatMap(({ kind, holds = [] }) => holds.map(({ note }): [string, Suggestion] => [JSON.stringify([note, one.author, kind]), one]))));
+  const alone = inNotes.filter((change) => {
+    const its = withIt.get(JSON.stringify([(change.start.story as { part: number }).part, change.author, change.kind]));
+    if (its) (its.notes ??= []).push(change);
+    return !its;
+  });
+  return [...all, ...(await grouped(control, alone, "n"))];
+}
+
+/** The document's suggestions, each as one; `file` as it was saved last, which tells whose those in its notes are. */
+export async function suggestionsOf(control: Control, file: Uint8Array | null): Promise<Suggestion[]> {
+  const [changes, chosen] = (await together(control, [["review.changes"], ["document.selection"]])) as [Change[] | null, Chosen | null];
+  return withNotes(control, changes ?? [], file, chosen?.focus ?? null);
+}
 
 const startOf = ({ parts }: Suggestion) => parts[0].start;
 const endOf = ({ parts }: Suggestion) => parts.at(-1)!.end;
+/** Which of them a stretch of the document is in, or else in what goes with one in a note; -1 for none. */
+function around(all: Suggestion[], from: Spot, to: Spot): number {
+  const holds = ({ start, end }: { start: Spot; end: Spot }) => upTo(start, from) && upTo(to, end);
+  const own = all.findIndex((one) => holds({ start: startOf(one), end: endOf(one) }));
+  return own >= 0 ? own : all.findIndex(({ notes }) => notes?.some(holds));
+}
 
 /** How many paragraphs up the page a comment that goes on past its first may have begun. */
 const mostUp = 30;
@@ -168,22 +202,22 @@ export function marksAreDone(look: () => void): () => void {
   return () => done.removeEventListener("done", look);
 }
 
-/** What the document has now, all of it asked for in a few of the engine's frames, however much there is. */
-export async function documentMarks(control: Control): Promise<DocumentMarks> {
+/** What the document has now, all of it asked for in a few of the engine's frames, however much there is; `file` as it was saved last. */
+export async function documentMarks(control: Control, file: Uint8Array | null): Promise<DocumentMarks> {
   const [told, changes, chosen] = (await together(control, [["review.comments"], ["review.changes"], ["document.selection"]])) as [Told[] | null, Change[] | null, Chosen | null];
   const all = told ?? [];
   const threads = all.filter((one): one is Told & { anchor: Spot } => one.parent === null && one.anchor !== null)
     .map(({ id, author, date, text, anchor, resolved }): Thread => ({ key: `c${id}`, id, author, date, text, anchor, resolved, replies: [] }));
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   for (const { id, parent, author, date, text } of all) if (parent !== null) byId.get(parent)?.replies.push({ id, author, date, text });
-  const suggestions = await grouped(control, changes ?? []);
-  const spots = [...threads.map((thread): [string, Spot] => [thread.key, thread.anchor]), ...suggestions.map((one): [string, Spot] => [one.key, startOf(one)])];
   const caret = chosen?.focus ?? null;
+  const suggestions = await withNotes(control, changes ?? [], file, caret);
+  const spots = [...threads.map((thread): [string, Spot] => [thread.key, thread.anchor]), ...suggestions.map((one): [string, Spot] => [one.key, startOf(one)])];
   if (!spots.length) return { threads, suggestions, places: new Map(), caret, within: null };
   const [layout, read] = (await together(control, [["document.layout", { at: spots.map(([, at]) => at) }], ...(caret ? [["document.paragraph", { path: caret.path, story: caret.story }] as Call] : [])])) as
     [{ places?: (Placed | null)[] } | null, Paragraph];
   const places = new Map(spots.flatMap(([name], n) => (layout?.places?.[n] ? [[name, layout.places[n]!]] : [])));
-  const suggested = caret && suggestions.find((one) => upTo(startOf(one), caret) && upTo(caret, endOf(one)));
+  const suggested = caret && suggestions[around(suggestions, caret, caret)];
   const within = suggested ? suggested.key : caret ? (await threadAt(control, threads.filter(({ resolved }) => !resolved), caret, read))?.key ?? null : null;
   return { threads, suggestions, places, caret, within };
 }
@@ -197,29 +231,31 @@ export async function clockTimes(bytes: Uint8Array): Promise<Set<string>> {
   return new Set([...changes, ...comments].filter(({ date }) => date && !/(?:Z|[+-]\d\d:\d\d)$/u.test(date)).map(({ author, date }) => `${author}|${date}Z`));
 }
 
-/** What a suggestion's parts choose, from the last to the first: one done, those before it are where they were. */
-function stretches({ parts }: Suggestion): { anchor: Spot; focus: Spot }[] {
+/** What a suggestion's parts choose, from the last to the first: one done, those before it are where they were. `between` how much may stand between two chosen as one, where it is known to be marks. */
+function stretches(parts: Change[], between: number): { anchor: Spot; focus: Spot }[] {
   const found: { anchor: Spot; focus: Spot }[] = [];
   for (const { start, end } of parts) {
     const last = found.at(-1);
-    if (last && (samePlace(last.focus, start) || (key(last.focus) === key(start) && start.off - last.focus.off <= mostBetween * markBytes))) last.focus = end;
+    if (last && (samePlace(last.focus, start) || (key(last.focus) === key(start) && start.off - last.focus.off <= between))) last.focus = end;
     else found.push({ anchor: start, focus: end });
   }
   return found.reverse();
 }
 
-/** Accepts or rejects a suggestion, all of it by one undo; the caret is left where it is. */
-export async function settleSuggestion(control: Control, suggestion: Suggestion, way: "accept" | "reject"): Promise<void> {
-  await together(asOne(control), [...stretches(suggestion).flatMap((stretch): Call[] => [["select.range", stretch], [`review.${way}`]]), ["select.collapse", { end: true }]]);
+/** Accepts or rejects a suggestion, all of it by one undo; the caret is left where it is. What goes with it in a note is first, for the note may go with its number; someone else's may stand among that. */
+export async function settleSuggestion(control: Control, { parts, notes = [] }: Suggestion, way: "accept" | "reject"): Promise<void> {
+  await together(asOne(control), [...[...stretches(notes, 0), ...stretches(parts, mostBetween * markBytes)].flatMap((stretch): Call[] => [["select.range", stretch], [`review.${way}`]]), ["select.collapse", { end: true }]]);
 }
 
 /** The suggestion chosen, or the caret is in. */
-export async function suggestionHere(control: Control): Promise<{ all: Suggestion[]; at: number; next: number; before: number }> {
+export async function suggestionHere(control: Control, file: Uint8Array | null): Promise<{ all: Suggestion[]; at: number; next: number; before: number }> {
   const chosen = (await control.execute("document.selection")) as Chosen;
-  const all = await suggestionsOf(control);
+  const all = await suggestionsOf(control, file);
   const [from, to] = upTo(chosen.anchor, chosen.focus) ? [chosen.anchor, chosen.focus] : [chosen.focus, chosen.anchor];
-  const at = all.findIndex((one) => upTo(startOf(one), from) && upTo(to, endOf(one)));
-  const after = all.findIndex((one) => upTo(to, startOf(one)) && !(at >= 0 && all[at] === one));
+  const at = around(all, from, to);
+  const follows = all.findIndex((one) => upTo(to, startOf(one)) && !(at >= 0 && all[at] === one));
+  // Past the body's last are those of its notes.
+  const after = follows >= 0 || to.story !== "body" ? follows : all.findIndex((one) => startOf(one).story !== "body");
   const next = at >= 0 ? (at + 1) % all.length : Math.max(0, after);
   const before = at >= 0 ? (at - 1 + all.length) % all.length : (after < 0 ? all.length : after) - 1;
   return { all, at, next, before: before < 0 ? all.length - 1 : before };

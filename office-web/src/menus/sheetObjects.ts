@@ -13,7 +13,8 @@ import type { CopiedCells } from "./carriedCells";
 import { wordless } from "./clipboardKeys";
 import { madeOf, type Made } from "./sheetObjectMade";
 import { letters, spanOf } from "./sheetPlaces";
-import type { OwnKeys } from "./types";
+import { give, onSheet } from "./sheetTurns";
+import type { Do, Here, OwnKeys } from "./types";
 
 export type SheetObject = { kind: string; id: number };
 /** One as the engine lists a sheet's, from the lowest to the topmost, with the cell its corner is in. */
@@ -55,6 +56,40 @@ export const fillKeys: OwnKeys[] = ([["Mod+D", "edit.fillDown"], ["Ctrl+D", "edi
   },
   waits: true,
 }));
+
+/**
+ * Delete and Backspace on a protected sheet, which the engine answers by itself: over a locked cell with nothing in it
+ * Delete did nothing with no word of why, and a chart chosen went from a sheet whose protection keeps its objects. So
+ * the sheet is asked first, and the engine has the key where it takes what the key does. Backspace opens a cell to be
+ * written in, which the engine refuses on a locked one, and is asked about over an object alone.
+ */
+export const emptyingKeys: OwnKeys[] = ([["Delete", 46], ["Backspace", 8]] as const).map(([key, code]) => ({
+  keys: key,
+  when: (here, now) => here.view.protected === true && onSheet(here, now) && (key === "Delete" || (now ? now.object === true : Boolean(here.view.object))),
+  do: async (doing) => {
+    const to = await doing.keysTo?.();
+    const does = to === "object" ? "object.delete" : to === "cells" && key === "Delete" ? "edit.clearContents" : null;
+    if (!does || (await doing.takes?.(does))) await give(key, code);
+  },
+  waits: true,
+}));
+
+/** Does something to the cells chosen: with an object chosen nothing to the cell behind it, which is said. */
+export const toCells = (command: string): Do => async (doing) => ((await doing.keysTo?.()) === "object" ? doing.tell?.(t("menu.notHere")) : doing.run(command));
+
+/** Whether something is chosen over the cells whose look isn't theirs to have: a picture or a shape, whose words the engine gives none. */
+export const looksNowhere = ({ view }: Here): boolean => Boolean(view.object) && (view.object as SheetObject).kind !== "chart";
+/**
+ * Before the cells chosen are given a look, by a line, a button or a colour: whether they are to have it. With a chart
+ * chosen they are, and it is let go of, for them to be seen chosen; behind a picture or a shape, its words being written
+ * or not, they would change unseen, and don't.
+ */
+export async function looksForCells(control: Asks, taken?: Promise<void>): Promise<boolean> {
+  if (taken) await taken;
+  const { object } = objectSeen((await control.uiInspect().catch(() => null)) as Seen);
+  if (object?.kind === "chart") await choose(control, null);
+  return !object || object.kind === "chart";
+}
 
 /** All of the sheet's, from the lowest to the topmost. */
 export const listed = async (control: Control) => ((await control.execute("arrange.selectionPane").catch(() => null)) ?? []) as Listed[];

@@ -8,6 +8,7 @@ export const moving = new Set(["ArrowLeft", "ArrowRight"]);
 
 const markKinds = { commentStart: ["comment", true], commentEnd: ["comment", false], bookmarkStart: ["bookmark", true], bookmarkEnd: ["bookmark", false] };
 const bytes = new TextEncoder();
+const markBytes = bytes.encode("\uFFFC").length;
 const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** A paragraph's letters and marks in their order, each with its place as the engine counts places, and the place after the last. */
@@ -49,6 +50,20 @@ export const pieceAt = ({ pieces }, place) => {
   const found = pieces.findIndex(({ at }) => at >= place);
   return found < 0 ? pieces.length : found;
 };
+
+/**
+ * The piece a place comes before again, as it was counted before a comment was put around it (`id`): its two marks count for
+ * nothing. Right at its words it is outside them, as what is written there is; and past one that is on no words.
+ */
+export function placeAround({ pieces }, id, place) {
+  const its = (at) => (pieces[at]?.mark?.of === "comment" && pieces[at].mark.id === id ? pieces[at].mark : null);
+  let own = 0;
+  for (let at = 0; ; at += 1) {
+    const mark = its(at), past = mark && (!mark.opens || its(at + 1));
+    if (!pieces[at] || (pieces[at].at - own >= place && !past)) return at;
+    if (mark) own += markBytes;
+  }
+}
 
 /** Whether a key goes toward the paragraph's end. */
 export const goesOn = ({ key }, rightward) => key === "Delete" || key === (rightward ? "ArrowLeft" : "ArrowRight");

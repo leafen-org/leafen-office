@@ -1,8 +1,8 @@
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 35d3e1b..3f37aac 100644
+index f1c52e7..01ae773 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
-@@ -726,6 +726,20 @@ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
+@@ -781,6 +781,20 @@ fn sync_view_state(app: &WordApp, state: &mut PageViewState) {
      state.hide_white_space = v.hide_white_space && v.mode == wordcraft_layout::ViewMode::Print && !editing_part;
  }
  
@@ -23,7 +23,7 @@ index 35d3e1b..3f37aac 100644
  /// Every page of the pass's layout on screen: the layout's content rects moved by where a placed page shows.
  fn laid_rects(out: &craft::pages::ui::PageViewOutput) -> Vec<Rect> {
      let Some(shift) = out.pages.iter().find_map(|placed| {
-@@ -842,7 +856,11 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -897,7 +911,11 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
      // pages took it.
      let laid_before = app.session.layout();
      let mut state = std::mem::take(&mut app.canvas.view);
@@ -36,7 +36,7 @@ index 35d3e1b..3f37aac 100644
      if app.canvas.nav_to_caret {
          app.canvas.nav_to_caret = false;
 diff --git a/crates/ui-egui/src/canvas/tests.rs b/crates/ui-egui/src/canvas/tests.rs
-index 31ee3f0..3b5d231 100644
+index ccb1b54..3dc2747 100644
 --- a/crates/ui-egui/src/canvas/tests.rs
 +++ b/crates/ui-egui/src/canvas/tests.rs
 @@ -18,6 +18,7 @@ fn rest_for_tip(h: &mut H) {
@@ -49,10 +49,10 @@ index 31ee3f0..3b5d231 100644
  #[test]
 diff --git a/crates/ui-egui/src/canvas/tests/zoom.rs b/crates/ui-egui/src/canvas/tests/zoom.rs
 new file mode 100644
-index 0000000..bdf1074
+index 0000000..16a2daf
 --- /dev/null
 +++ b/crates/ui-egui/src/canvas/tests/zoom.rs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,66 @@
 +//! Tests of how the pages stand in the view as a command zooms or lays them out, driven through the app frame.
 +
 +use super::*;
@@ -104,7 +104,8 @@ index 0000000..bdf1074
 +    h.event(egui::Event::PointerMoved(h.state().canvas.shown.view.center()));
 +    h.event(egui::Event::MouseWheel {
 +        unit: egui::MouseWheelUnit::Point,
-+        delta: vec2(0.0, -1500.0),
++        // A touchpad's points go further on some systems than on others.
++        delta: vec2(0.0, -1500.0 / h.state().ui.touchpad_scroll_speed.touchpad_factor()),
 +        phase: egui::TouchPhase::Move,
 +        source: egui::MouseWheelSource::Unknown,
 +        modifiers: Default::default(),

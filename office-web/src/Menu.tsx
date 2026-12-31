@@ -1,6 +1,7 @@
 // A small menu at a point, or under the button that opened it (`under`) with their middles
 // in line: above it where there is no room below. Closed by a press outside it or Escape.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Apart } from "@leafen/shared-web/boxFault";
 import { CheckIcon } from "@leafen/shared-web/icons";
 import { fromStart, sidesOf } from "@leafen/shared-web/readingSides";
 
@@ -10,8 +11,11 @@ import { fromStart, sidesOf } from "@leafen/shared-web/readingSides";
  */
 export type MenuItem = { label: string; onSelect: () => void; icon?: ReactNode; checked?: boolean; toggle?: boolean; disabled?: boolean; why?: string } | "separator";
 
+/** The menu, apart from what it opens over: one that can't be drawn closes alone. */
+export const Menu = (its: ComponentProps<typeof OpenMenu>) => <Apart onClose={its.onClose}><OpenMenu {...its} /></Apart>;
+
 /** `look` names the menu's own: a file's ("files") is 242 wide with its marks 24; `gap` is how far under its button it stands. */
-export function Menu({ items, x = 0, y = 0, under, gap = 5, look, onClose }: {
+function OpenMenu({ items, x = 0, y = 0, under, gap = 5, look, onClose }: {
   items: MenuItem[]; x?: number; y?: number; under?: DOMRect; gap?: number; look?: "files"; onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);

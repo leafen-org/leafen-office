@@ -1,8 +1,8 @@
 diff --git a/crates/doc/src/settings.rs b/crates/doc/src/settings.rs
-index 46333ec..40660da 100644
+index 1c3f4b5..9b3a3be 100644
 --- a/crates/doc/src/settings.rs
 +++ b/crates/doc/src/settings.rs
-@@ -152,6 +152,11 @@ pub struct Settings {
+@@ -151,6 +151,11 @@ pub struct Settings {
      /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
      /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
      pub allow_space_of_same_style_in_table: bool,
@@ -14,7 +14,7 @@ index 46333ec..40660da 100644
      /// `w:doNotSuppressIndentation` (a `.doc`'s `Copts.fWW11IndentRules`): Word 2003's indent
      /// rules beside floating objects. An unnumbered paragraph's line starts right after a floating
      /// object before it on the line, its own indent ignored (ECMA-376 Part 4 §14.8.3.12). Word 2013's
-@@ -351,6 +356,7 @@ impl Default for Settings {
+@@ -357,6 +362,7 @@ impl Default for Settings {
              sum_paragraph_spacing: false,
              do_not_expand_shift_return: false,
              allow_space_of_same_style_in_table: false,
@@ -23,43 +23,44 @@ index 46333ec..40660da 100644
              grid_h: DEFAULT_GRID,
              grid_v: DEFAULT_GRID,
 diff --git a/crates/layout/src/cache.rs b/crates/layout/src/cache.rs
-index 5db31d4..79eb7a1 100644
+index d7b54dd..7ddd6e8 100644
 --- a/crates/layout/src/cache.rs
 +++ b/crates/layout/src/cache.rs
-@@ -160,6 +160,7 @@ pub(crate) fn env_hash(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOpt
-     doc.passthrough.get("wordcraft:theme.fonts").hash(&mut h);
-     // The compatibility mode changes paragraph layout too (widow control in table cells).
-     doc.settings.compat_mode.hash(&mut h);
+@@ -162,6 +162,7 @@ pub(crate) fn env_hash(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOpt
+     doc.settings.effective_compat_mode().hash(&mut h);
+     // ODF changes inline drawing heights and the origin of default tab stops.
+     doc.settings.odf.as_ref().map(|odf| odf.tabs_from_indent).hash(&mut h);
 +    doc.settings.line_height_from_run_font.hash(&mut h);
      opts.show_hidden.hash(&mut h);
      opts.hide_deleted.hash(&mut h);
      opts.hide_marked.hash(&mut h);
 diff --git a/crates/layout/src/para/builder.rs b/crates/layout/src/para/builder.rs
-index ff0a81a..0066dce 100644
+index 3bcb1a6..a5bae07 100644
 --- a/crates/layout/src/para/builder.rs
 +++ b/crates/layout/src/para/builder.rs
-@@ -276,8 +276,11 @@ impl<'a> Builder<'a> {
-             // A character Times New Roman or its metric twin lacks: the twin lacks more than
-             // Times New Roman ("‒", "₽" in Liberation Serif), so the line is as tall as the run's
-             // font, as with Times New Roman in Word, not as the taller fallback. East Asian text
--            // keeps its face's height.
--            None if face_override.is_some() && is_times_twin(&r.face.family) && !face.is_east_asian() => {
-+            // keeps its face's height, but in a document whose lines go by the fonts its runs name:
-+            // Hangul typed after Latin letters moves nothing there.
-+            None if face_override.is_some()
-+                && if face.is_east_asian() { self.env.doc.settings.line_height_from_run_font } else { is_times_twin(&r.face.family) } =>
+@@ -311,8 +311,12 @@ impl<'a> Builder<'a> {
+             // A character Times New Roman's metric twin lacks that Times New Roman covers: Word
+             // sets it in Times New Roman, so the line is as tall as the twin's, not the taller
+             // fallback. Characters Times New Roman lacks too, East Asian fallback faces, and the
+-            // real Times New Roman keep the fallback face's height.
+-            None if twin_height => {
++            // real Times New Roman keep the fallback face's height — but East Asian text in a document
++            // whose lines go by the fonts its runs name: Hangul typed after Latin letters moves
++            // nothing there.
++            None if twin_height
++                || (face_override.is_some() && face.is_east_asian() && self.env.doc.settings.line_height_from_run_font) =>
 +            {
                  let (a, d) = wordcraft_fonts::word::line_metrics(&r.face);
                  let k = face.upem / r.face.upem.max(1.0);
                  (a * k, d * k)
 diff --git a/crates/layout/src/tests.rs b/crates/layout/src/tests.rs
-index 7922560..ef5a1ce 100644
+index c5f3db4..61543b9 100644
 --- a/crates/layout/src/tests.rs
 +++ b/crates/layout/src/tests.rs
-@@ -25,6 +25,7 @@ mod nested_cant_split;
- mod nested_table;
- mod numeral;
+@@ -31,6 +31,7 @@ mod numeral;
  mod pages;
+ mod picture_glue;
+ mod picture_glue_touching;
 +mod run_font_lines;
  mod styleref;
  mod table_contact;

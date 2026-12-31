@@ -36,8 +36,11 @@ const tellEngine = () => engineHears.forEach((hear) => hear.call(document, new E
 
 /** Asks for pictures of the page's own, a moment later: not by a timer, which a browser has wait a second on a page not seen. */
 let askOwn = () => undefined;
-/** What waits for the browser's next picture, with since when, and what is given one of the page's own instead, each by its number. */
+/** Takes back what was asked of the browser, and of it alone: whoever asked waits for its picture still, and may draw it sooner (late-keys.js). */
+let unask = () => undefined;
+/** What waits for the browser's next picture, with since when, and what is given one of the page's own instead, each by its number; and what is being given them now. */
 const waits = new Map(), due = new Map();
+let giving = new Map();
 /** A picture is waited for no longer than this while something is done: a browser may stop drawing a page a while before it says that it isn't seen. */
 const comesIn = 250;
 /**
@@ -62,9 +65,10 @@ const sized = () => {
 };
 const giveOwn = () => {
   if (document.hidden) sized();
-  const now = [...due.values()];
+  giving = new Map(due);
   due.clear();
-  for (const draw of now) asSeen(() => draw(performance.now()));
+  // Drawn at once by one before it (drawAtOnce), one isn't given again.
+  for (const draw of giving.values()) asSeen(() => draw(performance.now()));
 };
 const giveOne = (id, draw) => {
   if (!due.size) askOwn();
@@ -80,6 +84,7 @@ export function drawsUnseen() {
   port1.onmessage = giveOwn;
   askOwn = () => port2.postMessage(0);
   const ask = window.requestAnimationFrame.bind(window), drop = window.cancelAnimationFrame.bind(window);
+  unask = drop;
   window.requestAnimationFrame = (draw) => {
     if (works && (left > 0 || asked) && (said || document.hidden)) {
       left -= 1;
@@ -94,8 +99,7 @@ export function drawsUnseen() {
     return id;
   };
   window.cancelAnimationFrame = (id) => {
-    waits.delete(id);
-    due.delete(id);
+    for (const kept of [waits, due, giving]) kept.delete(id);
     drop(id);
   };
   const listen = document.addEventListener.bind(document);
@@ -110,7 +114,8 @@ export function drawsUnseen() {
 function giveWaiting() {
   for (const [id, { draw, since }] of waits) {
     if (!document.hidden && performance.now() - since < comesIn) continue;
-    window.cancelAnimationFrame(id);
+    waits.delete(id);
+    unask(id);
     giveOne(id, draw);
   }
 }

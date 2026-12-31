@@ -64,6 +64,9 @@ function prefetch(href) {
   });
 }
 
+/** Whether the line saves data or is slow (a phone's): what may not be wanted isn't read ahead on it. */
+export const lineIsDear = () => Boolean(navigator.connection?.saveData) || /2g|3g/u.test(navigator.connection?.effectiveType ?? "");
+
 /** Whether the browser reads a file ahead by a link: WebKit has the link no meaning, and reads nothing of it. */
 export const linksAhead = () => document.createElement("link").relList?.supports?.("prefetch") === true;
 

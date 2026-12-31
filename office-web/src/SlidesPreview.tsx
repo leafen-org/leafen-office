@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon, DownloadIcon, PrintIcon, SearchIcon, ZoomInIcon, ZoomOutIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { printPdf } from "./printPdf";
 import { drawPage, readPdf, type Drawable } from "./printPages";
 import "./slides-preview.css";
@@ -67,14 +68,14 @@ export function SlidesPreview({ make, give, onClose }: {
       onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onClose())}>
       <div className="slides-preview-bar">
         <button type="button" className="pill text" onClick={onClose}><ArrowLeftIcon size={20} />{t("preview.close")}</button>
-        <select aria-label={t("preview.layout")} value={layout} onChange={(event) => setLayout(event.target.value)}>
+        <ListPick aria-label={t("preview.layout")} value={layout} onChange={(event) => setLayout(event.target.value)}>
           {layouts.map(([key, label, { perPage }]) => <option key={key} value={key}>{t(label, { n: perPage ?? 1, count: perPage ?? 1 })}</option>)}
-        </select>
-        <select aria-label={t("preview.orientation")} value={orientation} disabled={chosen.layout === "slides"}
+        </ListPick>
+        <ListPick aria-label={t("preview.orientation")} value={orientation} disabled={chosen.layout === "slides"}
           onChange={(event) => setOrientation(event.target.value as "portrait" | "landscape")}>
           <option value="portrait">{t("preview.portrait")}</option>
           <option value="landscape">{t("preview.landscape")}</option>
-        </select>
+        </ListPick>
         {/* The engine prints a slide with its background; leaving it out can't be done yet. */}
         <button type="button" className="pill text" aria-pressed={false} disabled>{t("preview.hideBackground")}</button>
         <button type="button" className="pill text" aria-pressed={hidden} onClick={() => setHidden(!hidden)}>{t("preview.skipped")}</button>

@@ -16,6 +16,7 @@ import { again, withPackage } from "./packageMended";
 import { readOnce } from "./readOnce";
 import { FileShut, given, officeFile } from "./shutFiles";
 import { formulaFont, formulaFontAt } from "./formulaFont";
+import { facesAt, facesHere, inItsFaces } from "./hangulFaces";
 import { holdBack } from "./heldBack";
 import { brokenIn } from "@leafen/shared-web/brokenFile";
 import { linkBoxes, type LinkBoxes } from "@leafen/shared-web/linkBoxes";
@@ -27,7 +28,7 @@ import { onItsPaper, printsWhole, type PaperKind } from "./readingPaper";
 export { drawAgain } from "./readingPlace";
 
 /** rhwp's version as the Hangul Documents app carries it. */
-export const RHWP_VERSION = "0.9.2";
+export const RHWP_VERSION = "0.9.3";
 
 /** A file of a package's vendor folder, at the address the server gives the package. */
 export const vendor = (base: string, path: string) => new URL(`${base}vendor/${path}`, window.location.origin).href;
@@ -111,6 +112,13 @@ const drawnOn = /<(?:text|image|path|line|poly\w+|ellipse|circle|use)\b/u;
 const nothingDrawn = (doc: HangulFile) =>
   Array.from({ length: doc.pageCount() }, (_, page) => page).every((page) => !textOf(readPage(doc, page)).trim() && !drawnOn.test(doc.renderPageSvg(page)));
 
+/** Where the fonts its pages are drawn in here are. */
+export function fontsAt(base: string): void {
+  const fonts = vendor(base, `rhwp-studio-${RHWP_VERSION}/fonts/`);
+  facesAt(fonts);
+  formulaFontAt(`${fonts}LeafenFormula.woff2`);
+}
+
 /** A Hangul file read by rhwp's core, which draws a section it can't read as a blank page; one kept shut by a password, by it. */
 export async function hangulFile(base: string, bytes: Uint8Array, password?: string): Promise<HangulFile> {
   const context = document.createElement("canvas").getContext("2d")!;
@@ -126,7 +134,8 @@ export async function hangulFile(base: string, bytes: Uint8Array, password?: str
   } catch (error) {
     throw !(error instanceof FileShut) && (brokenBy(error, bytes) || (await brokenIn(bytes)).length) ? new FileBroken("the file is broken") : error;
   }
-  formulaFontAt(vendor(base, `rhwp-studio-${RHWP_VERSION}/fonts/LeafenFormula.woff2`));
+  fontsAt(base);
+  inItsFaces(doc);
   if (doc.getControls?.().includes('"eqed"')) await formulaFont();
   if (nothingDrawn(doc) && (await brokenIn(bytes)).length) throw new FileBroken("the file is broken");
   return doc;
@@ -199,7 +208,7 @@ export function drawPages(doc: HangulFile, root: HTMLElement): { all: () => void
   for (const page of pages) near.observe(page);
   sayAhead(pages, readAt);
   const all = () => pages.forEach(draw);
-  printsWhole(root, "hwp", all);
+  printsWhole(root, "hwp", all, facesHere);
   return { all, page: (at) => (draw(pages[at]), pages[at]) };
 }
 
@@ -319,6 +328,10 @@ type FaceFiles = { readFontFilesWith?: (read: typeof readEngineFile, how?: { kep
 export const keptFaces = (from: string) => (import(/* @vite-ignore */ `${from}light-fonts.js`) as Promise<FaceFiles>)
   .then((faces) => faces.readFontFilesWith?.(readEngineFile, { kept: true }), () => undefined);
 
+/** Once all that draws a kind to read has come (a package whose light-ready.js says so); one that doesn't is never said to have. */
+const drawersCome = (from: string, kind: string) => (import(/* @vite-ignore */ `${from}light-ready.js`) as Promise<{ allCome?: (kind: string) => Promise<void> }>)
+  .then((ready) => ready.allCome?.(kind) ?? new Promise(() => undefined));
+
 /** Has what else the light view reads by the page's own reading kept here too: a workbook's calculator (a package from the Office Editor 1.0.121). */
 const keptFiles = (from: string) => (import(/* @vite-ignore */ `${from}light-ready.js`) as Promise<{ readFilesWith?: (read: typeof readEngineFile) => void }>)
   .then((ready) => ready.readFilesWith?.(readEngineFile), () => undefined);
@@ -327,6 +340,23 @@ const keptFiles = (from: string) => (import(/* @vite-ignore */ `${from}light-rea
 export async function localeKept(fileId: string): Promise<string> {
   const read = await fetchSignedIn(`/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=appProperties`).catch(() => null);
   return read?.ok ? keptLocale(((await read.json()) as { appProperties?: Record<string, string> }).appProperties) : "";
+}
+
+/** How many files are drawn to be read now: an engine in the page has its pictures seldom meanwhile (engine.ts). */
+let drawing = 0;
+export const drawsToRead = (): boolean => drawing > 0;
+/** For no longer than this, should one not come to its end. */
+const drawsMost = 5_000;
+/** Counts `drawn` among them, from when all that draws it has come: till then nothing of it is drawn. */
+function drawsFrom(come: Promise<unknown>, drawn: Promise<unknown>): void {
+  let over = false;
+  void come.then(async () => {
+    if (over) return;
+    drawing += 1;
+    await Promise.race([drawn, new Promise((done) => window.setTimeout(done, drawsMost))]).catch(() => undefined);
+    drawing -= 1;
+  }, () => undefined);
+  void drawn.catch(() => undefined).then(() => (over = true));
 }
 
 /**
@@ -358,7 +388,9 @@ export async function readInLight(base: string, kind: string, content: Uint8Arra
     if (kind === "pptx") root.replaceChildren(); // What draws a deck puts it beside what is there.
     // The package has the editor's fonts beside its light view: the file is drawn in the faces the editor draws it with, and
     // with `changes` a document's suggested changes drawn (reading-doc.css, ReadingReview.tsx).
-    await light.showLight(kind, file, say, { root, tabs, place: () => undefined, name, editorFonts: true, changes, region: await region, links });
+    const drawn = light.showLight(kind, file, say, { root, tabs, place: () => undefined, name, editorFonts: true, changes, region: await region, links });
+    drawsFrom(drawersCome(from, kind), drawn);
+    await drawn;
   });
   await draw(bytes).catch(async (error: unknown) => {
     // What is whole of a document is read without the rest of it; the page says that some may be missing (brokenHere.ts).

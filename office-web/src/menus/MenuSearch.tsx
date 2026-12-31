@@ -65,7 +65,7 @@ export function MenuSearch({ kind, menus, here, page, korean, onDo, onRun, onClo
           <ul id="menu-search-found" role="listbox">
             {found.map((one, n) => (
               <li key={`${one.where}›${one.name}›${one.command ?? ""}`} role="option" aria-selected={n === at}
-                onPointerEnter={() => setAt(n)} onClick={() => choose(one)}>
+                onPointerMove={() => setAt(n)} onClick={() => choose(one)}>
                 <span>{one.name}</span>
                 {whereSaid(one, found) && <span className="menu-search-where">{whereSaid(one, found)}</span>}
               </li>

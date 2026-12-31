@@ -18,10 +18,10 @@
 // rests at no place after one (page-break.js).
 import { altGr } from "./alt-gr.js";
 import { clipboardEvent } from "./clipboardEvent.js";
-import { beforeWriting, gave, keysWait, tellNow } from "./keys-held.js";
+import { beforeWriting, gave, keysWait, sinceLeft, tellNow } from "./keys-held.js";
 import { drawAtOnce, takenByEngine } from "./late-keys.js";
 import { tellKnown } from "./mac-arrows.js";
-import { aimed, byWords, cutsOf, erasing, goesOn, joinedPieces, moving, pieceAt, piecesOf, placeOf, roomFor, unread } from "./marked-letters.js";
+import { aimed, byWords, cutsOf, erasing, goesOn, joinedPieces, moving, pieceAt, piecesOf, placeAround, placeOf, roomFor, unread } from "./marked-letters.js";
 import { afterBreak, atBreak, atLineStart, breakBefore, overBreak, pastBreak } from "./page-break.js";
 import { stepsTogether } from "./steps-together.js";
 
@@ -38,12 +38,22 @@ const atEachEnd = 24, atOnce = 48;
 /** How many marks a word is looked past for its end. */
 const mostInWord = 12;
 
+/** The page was left while something was asked: it has been done without the answer, and nothing is by it (keys-held.js). */
+const late = new Error("The page was left before the engine answered.");
+/** Null in place of an answer that doesn't come, but for one that comes too late. */
+const orNull = (error) => {
+  if (error === late) throw error;
+  return null;
+};
 /** Answered by the drawing after the next: that is now, where nobody waits for a picture. */
 async function soon(asked) {
+  const left = sinceLeft();
   // What is asked is with the engine a few promises later.
   for (let promises = 0; promises < 16; promises += 1) await null;
   drawAtOnce();
-  return asked;
+  const answer = await asked;
+  if (left()) throw late;
+  return answer;
 }
 
 /** `control` is the engine's own, once it is ready. */
@@ -219,32 +229,34 @@ export function keepMarks(control) {
     telling = false;
   };
   for (const kind of ["keydown", "keyup"]) document.addEventListener(kind, (event) => done.has(event) && event.stopImmediatePropagation(), true);
-  const press = async (target, event, read) => {
+  /** `asIs` tells the engine the key, once. */
+  const press = async (target, event, read, asIs) => {
     // What came before it is the engine's first.
     if (!read) drawAtOnce();
-    let from = read ?? await look(soon).catch(() => null);
-    const over = from && pastBreak(from, event) ? await soon(overBreak(ask, from, event)).catch(() => null) : null;
+    let from = read ?? await look(soon).catch(orNull);
+    const over = from && pastBreak(from, event) ? await soon(overBreak(ask, from, event)).catch(orNull) : null;
     if (over) {
-      await soon(over.caret ? ask("caret.set", { pos: over.caret }) : ask("select.range", over)).catch(() => undefined);
-      if (!over.caret) tell(target, event);
+      await soon(over.caret ? ask("caret.set", { pos: over.caret }) : ask("select.range", over)).catch(orNull);
+      if (!over.caret) asIs();
       return unknown(false);
     }
-    if (from && needs(from, event)) from = await (from.apart ? whole(from) : word(from, event)).catch(() => null);
+    if (from && needs(from, event)) from = await (from.apart ? whole(from) : word(from, event)).catch(orNull);
     const to = aim(from, event), chosenIn = ({ pieces, anchor, focus }) => cutsOf(pieces, Math.min(anchor, focus), Math.max(anchor, focus));
     const cuts = to?.cuts ?? (from?.word ? chosenIn(from) : []);
     if (cuts.length) {
+      asIs.done = true;
       await takeOut(from, cuts, false);
       return tellPage(target, event);
     }
-    const at = to ? { ...from, ...to } : from, broken = at && atLineStart(at, event) ? await soon(breakBefore(ask, at)).catch(() => null) : null;
+    const at = to ? { ...from, ...to } : from, broken = at && atLineStart(at, event) ? await soon(breakBefore(ask, at)).catch(orNull) : null;
     if (broken) {
-      await soon(ask("select.range", { anchor: broken.anchor, focus: broken.focus })).catch(() => undefined);
+      await soon(ask("select.range", { anchor: broken.anchor, focus: broken.focus })).catch(orNull);
       from = null;
     } else if (to) {
-      await soon(ask("select.range", { anchor: to.anchor < 0 ? from.apart : placeOf(from, to.anchor), focus: placeOf(from, to.focus) })).catch(() => undefined);
+      await soon(ask("select.range", { anchor: to.anchor < 0 ? from.apart : placeOf(from, to.anchor), focus: placeOf(from, to.focus) })).catch(orNull);
       from = at;
     }
-    tell(target, event);
+    asIs();
     // The break taken alone, the caret is where it was still.
     if (broken?.alone) await soon(ask("caret.set", { pos: { story: "body", path: [broken.anchor.path[0] + 1], off: 0 } })).catch(() => undefined);
     goes(from, event);
@@ -256,11 +268,11 @@ export function keepMarks(control) {
   };
   /** The keys taken from the engine: let go of, they are no news to it, which would hold what is held with them for held on. */
   const taken = new Set();
-  const takes = (event, work) => {
+  const takes = (event, work, unasked) => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type === "keydown") taken.add(event.code);
-    void keysWait(work).catch(() => undefined);
+    void keysWait(work, unasked).catch(() => undefined);
   };
   hear(["keyup"], (event) => taken.delete(event.code) && event.stopImmediatePropagation());
   hear(["keydown"], (event) => {
@@ -277,7 +289,12 @@ export function keepMarks(control) {
       return rests();
     }
     if (known && !needs(known, event) && !aim(known, event) && !atLineStart(known, event) && !pastBreak(known, event)) return goes(known, event);
-    takes(event, press(target, event, known));
+    const asIs = () => {
+      if (asIs.done) return;
+      asIs.done = true;
+      tell(target, event);
+    };
+    takes(event, press(target, event, known, asIs), asIs);
   });
   // Letters bring no marks: a paragraph with none has none, but for one they join to another, written over both.
   hear(["input", "compositionend"], () => {
@@ -321,9 +338,7 @@ export function keepMarks(control) {
         // It heard of the key as it was pressed.
         return tellPage(target, event, ["keyup"]);
       }
-      telling = true;
-      for (const kind of ["keydown", "keyup"]) tellNow(target, new KeyboardEvent(kind, event));
-      telling = false;
+      return tell(target, event);
     })());
   }, document);
 
@@ -338,24 +353,27 @@ export function keepMarks(control) {
       if (steps.holds() && ["edit.undo", "edit.redo"].includes(command)) return unknown(), keysWait(steps.step(command.slice("edit.".length)));
       if (!replaces.test(command) || !overMarks()) return tell();
       const cuts = command === "edit.cut";
-      let copied;
-      return keysWait(ready(!cuts, async () => cuts && (copied = await soon(ask("edit.copy", {})))).catch(() => false).then((out) => (out && cuts ? copied : tell())));
+      let copied, sent;
+      const once = () => (sent ??= tell());
+      return keysWait(ready(!cuts, async () => cuts && (copied = await soon(ask("edit.copy", {})))).catch(() => false).then((out) => (out && cuts ? copied : once())), once);
     };
   }
 
   /**
-   * Past the end of what a comment was just put on (`{ id }`), where what is written next goes; or, of a bookmark just
-   * made (`{ name }`), chosen as they were, the words it is on. The engine leaves both where they were by its count
-   * before the marks came.
+   * Past the end of what a comment was just put on (`{ id }`), where what is written next goes — or, with nothing chosen
+   * for it, where the caret stood then (`at`), as in the middle of the word it took —; or, of a bookmark just made
+   * (`{ name }`), chosen as they were, the words it is on. The engine leaves both where they were by its count before the
+   * marks came.
    */
-  control.pastMark = async ({ id, name }) => {
+  control.pastMark = async ({ id, name, at }) => {
     const { anchor, focus } = await ask("document.selection", {});
     for (const { story, path } of same(anchor, focus) ? [focus] : [focus, anchor]) {
       const read = { ...piecesOf((await ask("document.paragraph", { path, story })).paragraph), where: { story, path } }, pos = (piece) => placeOf(read, piece);
       const found = (opens) => read.pieces.findIndex(({ mark }) => mark?.opens === opens && (id === undefined ? mark.of === "bookmark" && mark.id === name : mark.of === "comment" && mark.id === id));
       const from = found(true), to = found(false), after = id !== undefined;
       if (to < 0 || !after && from < 0) continue;
-      await (after ? ask("caret.set", { pos: pos(to + 1) }) : ask("select.range", { anchor: pos(from + 1), focus: pos(to) }));
+      const stood = at && same(at, read.where) ? placeAround(read, id, at.off) : to + 1;
+      await (after ? ask("caret.set", { pos: pos(stood) }) : ask("select.range", { anchor: pos(from + 1), focus: pos(to) }));
       // What was read before is of where it was.
       return unknown(!after);
     }

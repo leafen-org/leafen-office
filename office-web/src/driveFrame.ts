@@ -2,7 +2,9 @@
 // out of sight (drive-web views/Framed.tsx, "ahead"): a press on Share, Move, Add shortcut, the activity dashboard or
 // one of the drive's panes then finds the drive up and the file read, tells it which to open, and has it drawn at once
 // rather than after the drive's whole screen has loaded. One window or pane takes it at a time; let go of, it goes —
-// nothing of one is left for the next — and another is loaded the same way for the next press.
+// nothing of one is left for the next — and another is loaded the same way for the next press. One lost on its way is
+// loaded again once the server answers (shared-web ownFrameCame.ts).
+import { ownFrameCame } from "@leafen/shared-web/ownFrameCame";
 
 /** How long the editor is let be after it opened, or a frame was let go of, before a frame is loaded. */
 const AFTER_MS = 2000;
@@ -26,8 +28,16 @@ window.addEventListener("message", (event: MessageEvent) => {
   if (told?.leafenDrive === "framed" && told.ready) ahead.ready = true;
 });
 
+/** What stops following each frame's page on its way. */
+const coming = new WeakMap<HTMLIFrameElement, () => void>();
+
+function goes(frame: HTMLIFrameElement): void {
+  coming.get(frame)?.();
+  frame.remove();
+}
+
 function drop(): void {
-  ahead?.frame.remove();
+  if (ahead) goes(ahead.frame);
   ahead = null;
 }
 
@@ -48,6 +58,7 @@ function load(): void {
   frame.setAttribute("aria-hidden", "true");
   ahead = { fileId: wanted, theme: themeNow(), frame, ready: false };
   document.body.append(frame);
+  coming.set(frame, ownFrameCame(frame, { away: () => undefined }));
 }
 
 /** Loads one when the page has nothing else to do, a moment from now. */
@@ -89,11 +100,11 @@ export function takeDriveFrame(fileId: string): HTMLIFrameElement | null {
   return frame;
 }
 
-/** A frame of a window's own, where none was ready: it loads the drive first, and `loaded` hears that it has. */
-export function ownDriveFrame(fileId: string, dialog: string, loaded: () => void): HTMLIFrameElement {
+/** A frame of a window's own, where none was ready: it loads the drive first, and `told` hears that it has, or that the drive can't be had. */
+export function ownDriveFrame(fileId: string, dialog: string, told: Parameters<typeof ownFrameCame>[1]): HTMLIFrameElement {
   const frame = frameOf(fileId, dialog);
-  frame.addEventListener("load", loaded, { once: true });
   document.body.append(frame);
+  coming.set(frame, ownFrameCame(frame, told));
   return frame;
 }
 
@@ -104,6 +115,6 @@ export function anotherDriveFrame(): void {
 
 /** A frame taken is done with: it goes, and another is loaded for the next press. */
 export function letDriveFrameGo(frame: HTMLIFrameElement): void {
-  frame.remove();
+  goes(frame);
   anotherDriveFrame();
 }

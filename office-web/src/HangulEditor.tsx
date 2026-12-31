@@ -5,10 +5,12 @@
 // renamed so and the person told — as the file's new version. Where it isn't
 // edited, rhwp draws its pages to read.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { heldHere } from "./heldHere";
-import { holdFile, type Held } from "./hold";
+import { holdFile, takenForHere, type Held } from "./hold";
 import { besideThis, watchHolder, watchIdle, type Holder } from "./presence";
 import type { Session } from "@leafen/shared-web/authWire.generated";
+import { Apart, Boxes, BoxFaultSaid } from "@leafen/shared-web/boxFault";
 import { hasLine } from "@leafen/shared-web/filesComing";
 import { hangulShut } from "@leafen/shared-web/hangulShut";
 import { printRead } from "@leafen/shared-web/printRead";
@@ -43,9 +45,11 @@ import { HangulStage, type Phase } from "./HangulStage";
 import { waitsForPages } from "./Waiting";
 import { hangulLeaves } from "./hangulLeaves";
 import { standAsStudio } from "./hangulPlace";
+import { studioSeesTheSame } from "./hangulSeen";
 import { pictured } from "./pictured";
 import { answered, studioHasKeys } from "./hangulKeys";
 import { sawFile } from "./api";
+import { scrolledOn } from "./scrolledOn";
 import { followSeen } from "./seen";
 import { SignedOut, signInAgain } from "./SignedOut";
 import { askForAccess, driveFacts, editsFile, LockedElsewhere, NewerVersion, NotOpened, onlySeen, onPhone, whyNotEdited, type DriveFacts } from "./wopi";
@@ -61,6 +65,9 @@ import { useFilePage } from "./useFilePage";
 import { useHangulMenus } from "./menus/useHangulMenus";
 import { useReadingMenus } from "./menus/reading";
 import "./first-look.css";
+
+/** A file up to this is written out once as it opens, an HWP looked at for whether that has all of it: a moment. A larger one would hold those who only read it. */
+const onceUpTo = 256 << 10;
 
 export function HangulEditor({ fileId: first, session, language }: { fileId: string; session: Session; language: string }) {
   // The file being edited: the one opened, or what one made on this device became in the drive.
@@ -80,7 +87,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
   // Pressed and typed on them meanwhile, it goes in there (hangulAhead.js). What is typed over one a password keeps shut
   // isn't kept on this device, where anyone could read it.
   const [sealed, setSealed] = useState(false);
-  const keys = useKeptKeys(stage, holding, coming.held, session.user.id, sealed ? "" : first, answered);
+  const keys = useKeptKeys(stage, holding, coming.held, session.user.id, first, answered, sealed);
   const [name, setName] = useState("");
   const [openedWith, setFacts] = useState<DriveFacts | null>(null), { facts, heard: keptHeard, openings } = useKeptSince(openedWith);
   const { state, failing, told } = useSaveState();
@@ -142,6 +149,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
     let letEdit: () => void = () => undefined;
     let unplace: () => void = () => undefined;
     let unwatchPages: () => void = () => undefined;
+    const readOn = scrolledOn(() => pages.current);
     (async () => {
       const [base, known, openIt] = await begunOpening(first, true);
       if (!base) return live && setPhase({ kind: "message", key: "editor.noHangul" });
@@ -181,7 +189,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       });
       const { opened, file, here } = await openIt();
       open = true;
-      const again = live ? openedAgain(first) : null;
+      const again = live ? openedAgain(first, session.user.id) : null;
       if (again?.copy != null) setApart(again.copy);
       // Its information; what the drive keeps of it was read as the opening began (known), not asked again.
       const info = await file.info();
@@ -241,7 +249,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       }
       if (!locked) {
         letEdit();
-        takeHere.current = file.letGo;
+        takeHere.current = takenForHere(first, file, lock);
         setHolder(here ? besideThis : opened.editing);
         stopWatch = watchHolder(first, (now) => (setFree(!now), now && setHolder(now)), here);
         return read("editor.lockedElsewhere");
@@ -250,12 +258,13 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       const held: Held = holdFile(first, opened, file, lock, {
         lost: () => changedUnder("taken"),
         seen: () => latest.current?.version ?? "",
+        unsaved: () => saves.now() !== "saved",
         newer: () => changedUnder("newer"),
         signedOut: signInAgain(() => saves, (now) => live && setOut(now)),
       });
       const reach = reachFile({
         user: session.user.id, fileId: () => fileNow, held, lock, here, away: (now) => live && setAway(now),
-        again: () => (saves.changed(), void saves.settle()),
+        again: () => (saves.changed(), saves.soon()),
         changed: () => void reopen("newer").catch(() => undefined),
         became: (id, version) => {
           fileNow = id;
@@ -300,16 +309,16 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       // The file as the drive hasn't got it yet, at the change it was made at; null once it has.
       let ahead: { at?: number; bytes: Uint8Array | null } = { at: savedAt, bytes: null };
       // What it has at the moment the page is left, after what is kept by then, is put on this device too.
-      const leaves = hangulLeaves(studio, bytes.length, () => ({ hwpx, password: unsealed?.password }), (left) => {
+      const leaves = hangulLeaves(studio, bytes.length, () => ({ hwpx, password: unsealed?.password }), (left, beside) => {
         saves.changed();
-        reach.keepAtOnce(left, { from: latest.current });
-      });
+        reach.keepAtOnce(left, { from: latest.current, beside, asks: null });
+      }, { user: session.user.id, file: () => fileNow });
       // Writes the file as the studio has it, after any save before it.
       const save = () =>
         saves.handed(async (byItself, here) => {
-          const [at, mark] = await Promise.all([changes(), leaves.mark()]), { bytes: out, asHwpx } = await savedBytes(studio, hwpx, unsealed?.password, here);
-          saves.weighs(out.length), (heardAt = at), (ahead = { at, bytes: out });
-          if (here) return reach.keep(out, { from: latest.current, byItself }).then((is) => (is && leaves.kept(mark), is));
+          const [at, { bytes: out, asHwpx, mark, took }] = await Promise.all([changes(), savedBytes(studio, leaves, hwpx, unsealed?.password, here)]);
+          saves.weighs(out.length, took), (heardAt = at), (ahead = { at, bytes: out });
+          if (here) return reach.keep(out, { from: latest.current, byItself, asks: null }).then((is) => (is && leaves.kept(mark), is));
           savedAt = at;
           try {
             latest.current = await reach.save(out, { from: latest.current, byItself });
@@ -341,8 +350,8 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       wantedPages.current = () => unsealed ? undefined : void pagesIfWanted(fileNow, async () => pagesOfHangul(await hangulFile(base, await studio.exportHwpx()))).catch(() => undefined);
       wantedPages.current();
       const saves = keepSaves(save, (now, why) => live && told(now, why));
-      const letGo = async () => {
-        leaves.stop();
+      const letGo = async (copied = false) => {
+        leaves.stop(copied);
         saves.stop();
         reach.stop();
         await pictures.stop();
@@ -353,14 +362,14 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       // is, what was changed here and isn't in it kept apart.
       const take = async () => {
         const at = await changes();
-        if (at !== undefined && at !== ahead.at) ahead = { at, bytes: (await savedBytes(studio, hwpx, unsealed?.password)).bytes };
+        if (at !== undefined && at !== ahead.at) ahead = { at, bytes: (await savedBytes(studio, leaves, hwpx, unsealed?.password)).bytes };
         return ahead.bytes;
       };
       const reopen = onceAgain(async (why) => {
         const copy = await apartAsItIs(take, (now) =>
           keepApart(held.file(), now, current, known.mimeType, session.user.id, undefined, reach.copyId(latest.current), heldHere.now), () => holdStudio(studio));
         if (copy) await reach.copied();
-        await letGo();
+        await letGo(Boolean(copy));
         if (copy === LEFT) return sayLeft(session.user.id, "left", current), openAgain(fileNow, why);
         if (copy && reach.apart()) return openApart("hwp", copy);
         openAgain(fileNow, copy === null ? why : `${why}Copied`, copy || undefined);
@@ -390,7 +399,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
         else if (data.leafenStudio === "changed") void look();
         // With nothing changed there is nothing to save, nor a version to make.
         else if (data.leafenStudio === "save") void changes().then((now) => (saves.now() !== "saved" || now !== savedAt ? save() : undefined));
-        else if (data.leafenStudio === "print" && Array.isArray(data.pages)) printPages(data.pages, String(data.title ?? current));
+        else if (data.leafenStudio === "print" && Array.isArray(data.pages)) void printPages(data, String(data.title ?? current));
         else if (data.leafenStudio === "download" && data.blob instanceof Blob) {
           const name = renamedAfter(current, String(data.name || current));
           // Of a Hangul file, the studio's own window asked for a password to shut it by, or for none.
@@ -398,19 +407,24 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
         }
       };
       window.addEventListener("message", heard);
+      if (live) await leaves.again();
       if (live) await studioHasKeys(studio, pages.current, keys.current, unsealed ? null : { user: session.user.id, fileId: first }, draw(), async () => void (live && (await studioStands(studio))));
+      if (live) await studioSeesTheSame(studio, pages.current, readOn);
       unwatchPages();
-      if (live) (setOpening(false), coming.editable());
+      // With the keys, the presses, as in the other editors (useOpenFile.ts): the pages read till then go at once.
+      if (live) flushSync(() => (setOpening(false), coming.editable()));
+      // Before the person writes in it: what is kept here as they do goes by that look, and by how long the writing took.
+      if (live) leaves.opened();
+      if (live && bytes.length <= onceUpTo) void savedBytes(studio, leaves, hwpx, unsealed?.password, true).catch(() => undefined);
       void look();
       saveAgain.current = () => void saves.settle();
       // What the drive hasn't is the studio's document as it is now: a save waiting its turn reads it only as it goes.
       const unsaved = async () => {
-        const { bytes: out, asHwpx } = await savedBytes(studio, hwpx, unsealed?.password);
-        return { bytes: out, name: asHwpx ? current.replace(/\.hwp$/iu, ".hwpx") : current };
+        const { bytes: out, asHwpx } = await savedBytes(studio, leaves, hwpx, unsealed?.password);
+        return { bytes: out, name: asHwpx ? current.replace(/\.hwp$/iu, ".hwpx") : current, id: reach.copyId(latest.current), copied: () => reach.copied() };
       };
       // What the studio counted meanwhile is asked first: it may not have been told of here yet.
       leaving.current = { settle: saves.settle, finish: () => look().then(saves.finish), here: saves.here, sent: saves.sent, file: () => fileNow, letGo, unsaved };
-      // What a page of it left here, not in the drive yet (leftSaves.ts).
       if (latest.current?.changed && !here) saves.changed();
       // A version restored is the file's newest again under the lock, in the
       // form it has — what is unsaved saved first, as its own version, or
@@ -457,6 +471,7 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
       stopWatch();
       stopIdle();
       letStudioGo();
+      readOn.stop();
       unplace();
       end(() => {
         stopSaves();
@@ -501,6 +516,8 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
     editor: editsFile(facts), comments: stands.may?.canComment !== false, prints: readingPrints, base: null });
   return (
     <div className="office">
+      {/* Each apart, as over the other editors' files (Editor.tsx). */}
+      <Boxes>
       {fate.shown}
       <EditorHead
         fileId={fileId}
@@ -511,11 +528,11 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
         failing={fate.lost ? null : failing}
         session={session}
         leaving={toLeave}
-        menus={menus.bar ?? reads.bar}
+        menus={<Boxes>{menus.bar ?? reads.bar}</Boxes>}
         naming={naming}
         onNaming={setNaming}
         onNamed={named}
-        onDetails={page.details}
+        onDetails={page.details} onLimits={() => page.pane("restrictions")}
         detailsShown lock={stands.lock("head")}
         onComments={() => parts.begin() || (beside === "comments" ? setBeside(null) : comment())}
         onVersions={() => setVersions(true)}
@@ -528,21 +545,31 @@ export function HangulEditor({ fileId: first, session, language }: { fileId: str
           onRestore={(version) => restore.current ? restore.current(version) : Promise.reject(new Said(t("versions.cantRestore")))}
           onClose={() => setVersions(false)} />
       )}
+      </Boxes>
       <div>
+      <Boxes>
       {menus.tools}
       <Band fileId={fileId} failing={released || fate.lost ? null : failing}
         free={free} banner={stands.banner} said={kept?.said} holder={holder} apart={apart} failure={failure} onHere={() => takeHere.current()} onClose={() => (setBanner(null), setApart(null))} />
       {stands.band}
+      </Boxes>
       </div>
-      {unsavedAtIdle && !fate.lost && <UnsavedAtIdle onKeep={() => setUnsavedAtIdle(false)} onSave={() => (setUnsavedAtIdle(false), saveAgain.current())} />}
+      <Boxes>
+      {unsavedAtIdle && !fate.lost && (
+        <Apart onClose={() => setUnsavedAtIdle(false)}><UnsavedAtIdle onKeep={() => setUnsavedAtIdle(false)} onSave={() => (setUnsavedAtIdle(false), saveAgain.current())} /></Apart>
+      )}
       {released && !fate.lost && <Released />}
       {signedOut && <SignedOut email={session.user.email} unsent={unsent} held={facts?.capabilities?.canDownload === false} />}
       {over}{parts.over}
       {menus.over}
+      </Boxes>
+      <BoxFaultSaid part="Office" className="toast" />
       <div className={`office-body${beside ? " with-comments" : ""}`}>
       <HangulStage fileId={fileId} phase={phase} asked={asked} pagesWaited={waitsForPages(saidOver)} looked={looked} opening={opening} stage={stage} pages={pages} />
+      <Boxes>
       {beside === "comments" ? <CommentsPanel fileId={fileId} mayComment={stands.may?.canComment !== false} writes={writes} parts={parts.parts} onClose={() => setBeside(null)} />
         : beside && <DrivePane key={beside} fileId={fileId} which={beside} {...(beside === "approvals" ? stands.pane : {})} onClose={() => setBeside(null)} />}
+      </Boxes>
       </div>
     </div>
   );

@@ -47,15 +47,14 @@ async function goTo({ docx, xlsx, pptx }: Place, control: Control): Promise<void
 
 let following: (() => void) | undefined;
 
-/** Keeps where the person is in the file an editor has open from now on, and takes them back to where its tab had rested; whether it did. */
-export function followPlace(kind: Kind, control: Control): boolean {
+/** Keeps where the person is in the file an editor has open from now on, and takes them back to where its tab had rested: null where it hadn't, else once they are there. */
+export function followPlace(kind: Kind, control: Control): Promise<void> | null {
   following?.();
   following = onTabRests(async () => {
     const place = await placeNow(kind, control);
     return place ? { [NAME]: JSON.stringify({ at: window.location.pathname, place }) } : null;
   });
-  if (!kept || kept.at !== window.location.pathname) return false;
+  if (!kept || kept.at !== window.location.pathname) return null;
   // A place no longer there — its paragraph, sheet or slide gone meanwhile — leaves the file as it opened.
-  void goTo(kept.place, control).catch(() => undefined);
-  return true;
+  return goTo(kept.place, control).catch(() => undefined);
 }

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeftIcon, CloseIcon, MoreVerticalIcon, PlusIcon, QuoteIcon } from "@leafen/shared-web/icons";
 import { t, type MessageKey } from "./i18n";
+import { ListPick } from "./ListPick";
 import { saidOf } from "./refusals";
 
 type Control = { execute: (command: string, parameters?: object) => Promise<unknown> };
@@ -108,26 +109,26 @@ export function CitationsPanel({ control, reading = false, onClose }: { control:
         </div>
         <label className="cite-field">
           <span>{t("cite.type")}</span>
-          <select value={source.kind} onChange={(event) => set({ source: { ...source, kind: event.target.value } })}>
+          <ListPick value={source.kind} onChange={(event) => set({ source: { ...source, kind: event.target.value } })}>
             {kinds.map(({ kind, label }) => <option key={kind} value={kind}>{t(label)}</option>)}
-          </select>
+          </ListPick>
         </label>
         <label className="cite-field">
           <span>{t("cite.way")}</span>
-          <select value={way} onChange={(event) => set({ way: event.target.value })}>
+          <ListPick value={way} onChange={(event) => set({ way: event.target.value })}>
             {!way && <option value="" />}
             {ways.map(({ way: one, label }) => <option key={one} value={one}>{t(label)}</option>)}
-          </select>
+          </ListPick>
         </label>
         {!way ? <p className="cite-empty">{t("cite.chooseWay")}</p> : (
           <>
             <h3 className="cite-group">{t("cite.contributors")}</h3>
             {people.map((one, at) => (
               <div key={at} className="cite-person">
-                <select aria-label={t("cite.role")} value={one.role} onChange={(event) => setPerson(at, { role: event.target.value as Person["role"] })}>
+                <ListPick aria-label={t("cite.role")} value={one.role} onChange={(event) => setPerson(at, { role: event.target.value as Person["role"] })}>
                   <option value="author">{t("cite.author")}</option>
                   <option value="editor">{t("cite.editor")}</option>
-                </select>
+                </ListPick>
                 {one.organization ? (
                   <input aria-label={t("cite.organizationName")} placeholder={t("cite.organizationName")} value={one.first} onChange={(event) => setPerson(at, { first: event.target.value })} />
                 ) : (
@@ -163,9 +164,9 @@ export function CitationsPanel({ control, reading = false, onClose }: { control:
         <h2>{t("tools.citations")}</h2>
         <button className="round small" aria-label={t("comments.close")} title={t("comments.close")} onClick={onClose}><CloseIcon /></button>
       </div>
-      <select className="cite-style" aria-label={t("cite.style")} value={style} disabled={reading} onChange={(event) => restyle(event.target.value)}>
+      <ListPick className="cite-style" aria-label={t("cite.style")} value={style} disabled={reading} onChange={(event) => restyle(event.target.value)}>
         {styles.map(({ style: one, label }) => <option key={one} value={one}>{t(label)}</option>)}
-      </select>
+      </ListPick>
       <button className="cite-add" disabled={reading} onClick={() => setEditing({ source: blank(), way: "", people: [nobody()] })}><PlusIcon size={18} />{t("cite.add")}</button>
       {failed && <p className="compare-failed" role="alert">{failed}</p>}
       {sources?.length === 0 && (

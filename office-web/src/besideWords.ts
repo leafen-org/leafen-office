@@ -4,7 +4,7 @@
 // the last of them first, and they stay — not after the spaces a word was chosen with, nor in the paragraph after one
 // chosen whole with its end. It is done on the one way the page asks its engine anything (pageEngine.ts), so that the
 // menus, the keys and the menus' search have it alike. A picture, a symbol, a date, a table do take the words' place.
-import { cellsBetween, several, type Chosen, type Spot } from "./chosenCells";
+import { cellsBetween, earlier, several, type Chosen, type Spot } from "./chosenCells";
 import type { Control } from "./engineCalls";
 import { keysWait } from "./held";
 
@@ -12,11 +12,6 @@ const beside = new Set(["references.footnote", "references.endnote", "insert.tex
 type Read = { paragraph?: { text?: string } } | null;
 
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
-/** Whether a place comes before another of the same story. */
-function earlier(one: Spot, other: Spot): boolean {
-  const at = one.path.findIndex((step, n) => step !== other.path[n]);
-  return at < 0 ? one.path.length < other.path.length || one.off < other.off : one.path[at] < (other.path[at] ?? -1);
-}
 
 /** The end of the last words chosen; null where nothing is. */
 async function lastWords(control: Control): Promise<Spot | null> {

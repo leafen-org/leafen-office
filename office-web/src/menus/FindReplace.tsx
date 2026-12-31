@@ -6,9 +6,10 @@
 // finds no regular expressions.
 import { useEffect, useRef, useState } from "react";
 import { fieldEscape } from "@leafen/shared-web/fieldKeyBoundary";
-import { CaretDownIcon, CloseIcon } from "@leafen/shared-web/icons";
+import { CloseIcon } from "@leafen/shared-web/icons";
 import type { Control } from "../engineCalls";
 import { t, type MessageKey } from "../i18n";
+import { ListPick } from "../ListPick";
 import { asOne } from "../pageEngine";
 import { matchesIn, replaceMatch, replaceMatches, showMatch, stepped, type How, type Matches } from "./matches";
 import { wordsRead } from "./wordsRead";
@@ -28,6 +29,7 @@ function TextFindReplace({ kind, control, initial, onClose }: { kind: "docx" | "
   const [ignoreAccents, setIgnoreAccents] = useState(true);
   const [count, setCount] = useState(0);
   const [at, setAt] = useState(0);
+  const [said, setSaid] = useState("");
   /** What was found and which is shown, as presses after one another count from them before the page has drawn them. */
   const shown = useRef<{ matches: Matches | null; at: number }>({ matches: null, at: 0 });
   const doing = useRef<Promise<unknown>>(Promise.resolve());
@@ -47,6 +49,7 @@ function TextFindReplace({ kind, control, initial, onClose }: { kind: "docx" | "
     field.current?.focus();
   };
   useEffect(() => {
+    setSaid("");
     const soon = window.setTimeout(() => then(find), 200);
     return () => window.clearTimeout(soon);
     // A search again as what is sought or how changes.
@@ -70,8 +73,10 @@ function TextFindReplace({ kind, control, initial, onClose }: { kind: "docx" | "
   });
   const replaceAll = () => then(async () => {
     const { matches } = shown.current;
-    if (matches?.count) await replaceMatches(kind, asOne(control), matches, into);
+    const replaced = matches?.count ? await replaceMatches(kind, asOne(control), matches, into) : 0;
     await find();
+    // More than were counted: those in the headers, the footers and the notes.
+    if (matches && replaced) setSaid(t(replaced > matches.count ? "findReplace.replacedWider" : "findReplace.replaced", { count: replaced, what: text, into }));
   });
   return (
     <div className="scrim clear">
@@ -92,6 +97,7 @@ function TextFindReplace({ kind, control, initial, onClose }: { kind: "docx" | "
           <label className="check-line"><input type="checkbox" checked={regex} onChange={(event) => setRegex(event.target.checked)} />{t("findReplace.regex")}</label>
         )}
         <label className="check-line"><input type="checkbox" checked={ignoreAccents} onChange={(event) => setIgnoreAccents(event.target.checked)} />{t("findReplace.ignoreAccents")}</label>
+        {said && <p className="field-note" role="status">{said}</p>}
         <div className="dialog-buttons">
           <button type="button" className="pill" disabled={!count} onClick={replace}>{t("findReplace.replace")}</button>
           <button type="button" className="pill" disabled={!count} onClick={replaceAll}>{t("findReplace.replaceAll")}</button>
@@ -140,12 +146,9 @@ function SheetFindReplace({ control, initial, onClose }: { control: Control; ini
           <span>{t("findReplace.replace")}</span>
           <input value={into} aria-label={t("findReplace.replace")} onChange={(event) => setInto(event.target.value)} />
           <span>{t("findReplace.search")}</span>
-          <span className="select">
-            <select value={within} aria-label={t("findReplace.search")} onChange={(event) => setWithin(event.target.value as typeof within)}>
-              {scopes.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-            </select>
-            <CaretDownIcon size={16} />
-          </span>
+          <ListPick className="select" value={within} aria-label={t("findReplace.search")} onChange={(event) => setWithin(event.target.value as typeof within)}>
+            {scopes.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </ListPick>
         </div>
         <div className="find-checks">
           <label className="check-line"><input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} />{t("findReplace.matchCase")}</label>

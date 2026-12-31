@@ -6,6 +6,8 @@
 
 /** How long after it comes a toast goes: seven seconds once it is in (motion.css). */
 export const toastFor = 7250;
+/** One that says a thing was taken back, with nothing to be pressed: five. */
+export const takenBackFor = 5250;
 
 const leaves = ".scrim, .toast, .drawer, .tool-more";
 

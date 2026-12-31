@@ -74,13 +74,12 @@ export function LiveWordCount({ control, here, page, onDo }: { control: Control;
       timer = window.setTimeout(count, settles);
     };
     count();
-    window.addEventListener("keyup", soon, true);
-    window.addEventListener("pointerup", soon, true);
+    // A letter kept waiting is told of as it is written, and by no key of its own (the package's keys-held.js).
+    for (const kind of ["keyup", "input", "pointerup"]) window.addEventListener(kind, soon, true);
     return () => {
       live = false;
       window.clearTimeout(timer);
-      window.removeEventListener("keyup", soon, true);
-      window.removeEventListener("pointerup", soon, true);
+      for (const kind of ["keyup", "input", "pointerup"]) window.removeEventListener(kind, soon, true);
     };
   }, [on, control]);
   const now = chosen ?? all;

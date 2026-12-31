@@ -24,6 +24,8 @@
   /* A viewer's: the 'View only' pill's words, its card's button that asks for edit access, the history's clock greyed and the outlined Request edit access. */
   --pill-ink: #0842a0;
   --ask-edit: #146c2e;
+  --ask-edit-deck: #fcbd00;
+  --ask-edit-deck-ink: #6d3a01;
   --icon-off: #b8b8b8;
   --outline: #747775;
   /* A document read: its outline's guide line and the round button that unfolds it, and the non-printing characters' blue. */
@@ -85,6 +87,8 @@
   /* A viewer's: the 'View only' pill's words, its card's button that asks for edit access, the history's clock greyed and the outlined Request edit access. */
   --pill-ink: #0842a0;
   --ask-edit: #146c2e;
+  --ask-edit-deck: #fcbd00;
+  --ask-edit-deck-ink: #6d3a01;
   --icon-off: #b8b8b8;
   --outline: #747775;
   /* A document read: its outline's guide line and the round button that unfolds it, and the non-printing characters' blue. */

@@ -33,7 +33,7 @@ import { forEngine } from "./date-pictures.js";
 import { savingState } from "./saving.js";
 import { fontList } from "./font-list.js";
 import { keepOriginal, keepWords } from "./keep-original.js";
-import { keepParts } from "./keep-parts.js";
+import { keepParts, whoseAsKnown } from "./keep-parts.js";
 import { closeByEscape } from "./closing-key.js";
 import { toldLeftOpen } from "./left-open.js";
 import { pressedToPrint } from "./pressed-to-print.js";
@@ -45,8 +45,9 @@ import { untold } from "./keptKeys.js";
 import { keepWhileOpening, keysCome } from "./typed-ahead.js";
 import { editorTakes, onePlace } from "./editorTakes.js";
 import { sheetZoom } from "./sheet-zoom.js";
-import { endWriting, watchWriting } from "./writing-done.js";
+import { endWriting, savesByKeys, watchWriting } from "./writing-done.js";
 import { keepSaid } from "./said-on-cells.js";
+import { keepTheirs } from "./their-comments.js";
 
 const state = document.getElementById("state");
 const bar = document.getElementById("bar");
@@ -283,9 +284,9 @@ try {
         // The bar's Save leaves the engine its focus, so the next key lands in the document.
         saveButton.hidden = false;
         saveButton.textContent = say.save;
-        saveButton.addEventListener("pointerdown", (event) => event.preventDefault());
-        saveButton.addEventListener("mousedown", (event) => event.preventDefault());
+        for (const kind of ["pointerdown", "mousedown"]) saveButton.addEventListener(kind, (event) => event.preventDefault());
         saveButton.onclick = () => { void save().catch(() => undefined); };
+        if (ext !== "xlsx") savesByKeys(save);
         undoButtons(control, ext, { undo: document.querySelector("#undo"), redo: document.querySelector("#redo") }, say);
         if (ext === "docx") fontList(control, document.querySelector("#font"), say.font, focusView);
         cutTitle(control, canvas, ext);
@@ -382,6 +383,14 @@ try {
   state.dataset.error = String(error?.message ?? error);
 }
 
+/** What someone else said in the file is theirs to take away and to write anew (their-comments.js): put back, the person is told why. */
+function keepsComments(control, ext, me, { writers, unsigned }, leafen) {
+  let whose = () => "theirs";
+  const ask = async (accounts, names) => (await leafen.api("GET", `/people-here?${new URLSearchParams([...accounts.map((one) => ["account", one]), ...names.map((one) => ["name", one])])}`)).body;
+  void whoseAsKnown({ writers, unsigned, me, ask, told: (next) => (whose = next) });
+  keepTheirs(control, ext, { whose: (comment) => whose(comment), kept: (author) => void leafen.notice(author === me.name ? say.maybeNotYours : say.notYours).catch(() => undefined) });
+}
+
 // The screen Leafen says it is on (context.screen): a phone, a wider touch
 // screen or a desktop. The frame's own width doesn't say, as it may stand
 // beside the sidebar; a Leafen that doesn't say has the device's screen tell
@@ -417,7 +426,8 @@ async function load(leafen, file, ext, reading, shown, { seal, goesOpen }, askin
   const keep = keepOriginal({ ext, reading, say, canCopy: file.canSaveCopy === true });
   // What the engine doesn't write back, kept as the file had it (keep-parts.js),
   // against the engine's save of the file untouched, which goes nowhere else.
-  const parts = keepParts({ ext, original: reading });
+  const me = { name: personName(leafen.context), account: file.author?.account ?? "" };
+  const parts = keepParts({ ext, original: reading, person: me });
   let untouched = null, changed = false;
   const saving = savingState({ leafen, say, status, saveButton, contentType: contentTypes[ext], copied, keep, parts, seal, asking });
   // A PDF the engine prints, or exports, Leafen prints, where it can be kept
@@ -464,7 +474,7 @@ async function load(leafen, file, ext, reading, shown, { seal, goesOpen }, askin
   stage.classList.add("behind");
   stage.hidden = false;
   const fonts = reading.then((bytes) => readFonts(ext, bytes, leafen.context.locale)).catch(() => null);
-  const readied = reading.then((bytes) => forEngine(ext, bytes)).catch(() => null);
+  const readied = reading.then((bytes) => forEngine(ext, bytes, { locale: regionsOf(leafen.context.locale)[0] })).catch(() => null);
   let isReady = null, fail = null;
   const ready = new Promise((resolve) => { isReady = resolve; });
   const broke = new Promise((_, reject) => { fail = reject; });
@@ -514,5 +524,6 @@ async function load(leafen, file, ext, reading, shown, { seal, goesOpen }, askin
   const seen = await handed;
   untouched = null;
   if (seen && !changed) parts.seen(new Uint8Array(seen));
+  keepsComments(control, ext, me, parts, leafen);
   return { control, saving, name: () => name };
 }
